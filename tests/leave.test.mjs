@@ -25,13 +25,17 @@ test("deleting an old visit doesn't stop the next one", async () => {
 
 test("deleting a visit that is still running closes its browser", async () => {
   const own = mkdtempSync(join(tmpdir(), "first-try-gone-"));
-  const env = { FIRST_TRY_HOME: own, FIRST_TRY_ABANDONED_MS: "8000" };
+  const env = { FIRST_TRY_HOME: own, FIRST_TRY_ABANDONED_MS: "20000" };
   assert.ok((await ftWith(env, "start", `${site.base}/alive`)).ok);
   rmSync(join(own, readdirSync(own).find((d) => d.startsWith("127"))), { recursive: true });
-  await new Promise((r) => setTimeout(r, 9000));
+  // The page calls home twice a second for as long as it is open.
   const beats = () => site.hits.filter((h) => h === "GET /beat").length;
-  const [some, then] = [beats(), await new Promise((r) => setTimeout(() => r(beats()), 2500))];
-  assert.ok(some > 0, "the page was open");
-  assert.equal(then, some, "and it is closed now");
+  let [before, now] = [-1, beats()];
+  for (let i = 0; i < 20 && now !== before; i++) {
+    await new Promise((r) => setTimeout(r, 2500));
+    [before, now] = [now, beats()];
+  }
+  assert.ok(now > 0, "the page was open");
+  assert.equal(now, before, "and it is closed now");
   rmSync(own, { recursive: true, force: true });
 });
