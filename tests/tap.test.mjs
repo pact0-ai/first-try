@@ -51,6 +51,9 @@ test("a whole card that works as a button is judged by all its words", async () 
   await must("start", `${site.base}/cards`);
   for (const spot of ["200,120", "200,270", "200,350", "200,450"]) assert.match((await ft("tap", spot)).out, /buys/, spot);
   await must("quit", "Just looking");
+  await must("start", `${site.base}/plans`);
+  for (const spot of ["50,20", "50,200", "50,300", "50,400"]) assert.match((await ft("tap", spot)).out, /buys/, `plans ${spot}`);
+  await must("quit", "Just looking");
   assert.ok(!site.hits.includes("GET /bought"));
 });
 

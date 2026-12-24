@@ -80,6 +80,10 @@ function step(s, what, detail = {}) {
 const DESCRIBE = `el => {
   let own = el, control = false;
   for (let n = el; n; n = n.parentElement || n.getRootNode().host) if (n.matches("a[href],button,input,select,textarea,summary,[role=button],[role=link]")) { own = n; control = true; break; }
+  // No button there? Then the box around it that works as one, such as a whole card.
+  const up = (n) => n.parentElement || n.getRootNode().host, hand = (n) => getComputedStyle(n).cursor === "pointer";
+  const works = (n) => !!n.onclick || n.tabIndex >= 0 || /^(menuitem|tab|option|switch|checkbox|radio|treeitem)/.test(n.getAttribute("role") || "") || (hand(n) && !(up(n) && hand(up(n))));
+  for (let n = control ? null : el; n && !["BODY", "HTML"].includes(n.tagName); n = up(n)) if (works(n)) { own = n; control = true; break; }
   // Every word a person or a screen reader gets, through slots and parts inside parts.
   const said = (n) => {
     if (n.nodeType === 3) return n.data;
@@ -91,8 +95,7 @@ const DESCRIBE = `el => {
   const text = own.innerText || said(own).replace(/\\s+/g, " ").trim();
   const words = [own, ...labels].flatMap((n) => [said(n), n.innerText]).join(" ").replace(/\\s+/g, " ").trim();
   // A big box with a lot of text in it is the background, not a button.
-  const works = !!own.onclick || own.tabIndex >= 0 || getComputedStyle(own).cursor === "pointer" || /^(menuitem|tab|option|switch|checkbox|radio|treeitem)/.test(own.getAttribute("role") || "");
-  const back = ["BODY", "HTML"].includes(own.tagName) || (!control && !works && said(own).length > 80);
+  const back = ["BODY", "HTML"].includes(own.tagName) || (!control && said(own).replace(/\\s+/g, " ").trim().length > 80);
   const doc = own.ownerDocument;
   const form = own.form || own.closest("form");
   const fields = form ? [...form.elements].filter(f => f.name !== undefined && !["hidden","submit","button","reset"].includes(f.type) && f.tagName !== "BUTTON" && f.tagName !== "FIELDSET") : [];
@@ -100,7 +103,7 @@ const DESCRIBE = `el => {
     tag: own.tagName.toLowerCase(),
     type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
     name: back ? "" : (own.getAttribute("aria-label") || own.labels?.[0]?.innerText || text || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
-    words: back ? "" : words + " " + (own.getAttribute("name") || ""),
+    words: back ? "" : words + " " + (own.getAttribute("name") || "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " "),
     sealed: own.tagName.includes("-") && !words,
     href: own.getAttribute("href") ? own.href : "",
     goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),
