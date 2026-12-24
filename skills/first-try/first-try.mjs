@@ -4,7 +4,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -42,9 +42,12 @@ const HELP = `first-try, a first-time visit to one link, recorded
 
 class Stop extends Error {}
 
-const ROOT = join(homedir(), ".cache", "first-try", PLAYWRIGHT);
+const ROOT = join(process.env.FIRST_TRY_CACHE || join(homedir(), ".cache", "first-try"), PLAYWRIGHT);
 const ENTRY = join(ROOT, "node_modules", "@playwright", "cli", "playwright-cli.js");
-const READY = join(ROOT, "ready");
+// The recorder lives here too, so nothing else that uses Playwright can remove it.
+const BROWSERS = join(ROOT, "browsers");
+const ready = () => existsSync(ENTRY) && existsSync(BROWSERS) && readdirSync(BROWSERS).some((d) => existsSync(join(BROWSERS, d, "INSTALLATION_COMPLETE")));
+process.env.PLAYWRIGHT_BROWSERS_PATH = BROWSERS;
 
 function pw(...args) {
   try {
@@ -79,13 +82,16 @@ const DESCRIBE = `el => {
   for (let n = el; n; n = n.parentElement || n.getRootNode().host) if (n.matches("a[href],button,input,select,textarea,summary,[role=button],[role=link]")) { own = n; break; }
   // A button built from parts keeps its words outside itself, in a slot.
   const said = (n) => [...n.querySelectorAll("slot")].flatMap((x) => x.assignedNodes({ flatten: true })).map((x) => x.textContent).join(" ");
+  const text = own.innerText || said(own);
+  const page = ["BODY", "HTML"].includes(own.tagName);
   const doc = own.ownerDocument;
   const form = own.form || own.closest("form");
   const fields = form ? [...form.elements].filter(f => f.name !== undefined && !["hidden","submit","button","reset"].includes(f.type) && f.tagName !== "BUTTON" && f.tagName !== "FIELDSET") : [];
   return {
     tag: own.tagName.toLowerCase(),
     type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
-    name: ["BODY", "HTML"].includes(own.tagName) ? "" : (own.getAttribute("aria-label") || (own.labels && own.labels[0] && own.labels[0].innerText) || own.innerText || said(own) || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
+    name: page ? "" : (own.getAttribute("aria-label") || own.labels?.[0]?.innerText || text || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
+    words: page ? "" : [own.getAttribute("aria-label"), own.labels?.[0]?.innerText, text, own.tagName === "INPUT" && own.value, own.title].filter(Boolean).join(" ").trim().slice(0, 300),
     href: own.getAttribute("href") ? own.href : "",
     goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),
     role: own.getAttribute("role") || "",
@@ -152,6 +158,9 @@ function refuse(s, why, what) {
  */
 const guard = (host) => `async page => {
   await page.context().addInitScript(() => {
+    // Sealed parts of a page are opened, so the visitor can read them and the check can see them.
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (how) { return attach.call(this, { ...how, mode: "open" }); };
     window.open = (url) => { if (url) location.href = url; return window; };
     addEventListener("click", (e) => { for (const n of e.composedPath()) if (n.tagName === "A" && n.target) n.removeAttribute("target"); }, true);
     addEventListener("mousemove", (e) => { window.__firstTry = e.composedPath()[0]; }, true);
@@ -217,7 +226,7 @@ async function read(s, picture, take) {
 
 const commands = {
   setup() {
-    if (existsSync(READY)) return console.log("Ready.");
+    if (ready()) return console.log("Ready.");
     const windows = process.platform === "win32";
     mkdirSync(ROOT, { recursive: true });
     console.log("Fetching Playwright from npm and its video recorder from playwright.dev, into ~/.cache.");
@@ -227,11 +236,10 @@ const commands = {
     } catch {
       throw new Stop("The download didn't finish. Check the connection and run setup again.");
     }
-    writeFileSync(READY, "");
     console.log("Ready.");
   },
   async start(args) {
-    if (!existsSync(READY)) throw new Stop("First use: this needs Playwright, a free browser driver, and its video recorder (about 22 MB together). Ask the person you work for, then run: setup");
+    if (!ready()) throw new Stop("First use: this needs Playwright, a free browser driver, and its video recorder (about 22 MB together). Ask the person you work for, then run: setup");
     const phone = args.includes("--phone");
     const g = args.indexOf("--goal");
     const goal = (g >= 0 && args[g + 1]) || DEFAULT_GOAL;
@@ -417,7 +425,7 @@ function finish(gotThere, [why]) {
 
 const [name, ...args] = process.argv.slice(2);
 if (!name || !Object.hasOwn(commands, name)) {
-  console.log(`${existsSync(READY) ? "Ready to use." : "Not set up yet. Ask first, then run: setup"}\n\n${HELP}`);
+  console.log(`${ready() ? "Ready to use." : "Not set up yet. Ask first, then run: setup"}\n\n${HELP}`);
   process.exit(name && !["help", "--help", "-h"].includes(name) ? 2 : 0);
 }
 try {

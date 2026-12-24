@@ -126,5 +126,7 @@ test("no key gets around what a tap may not do", () => {
   const frame = { tag: "iframe", type: "", name: "", inForm: false };
   assert.ok(keyRefusal("Enter", frame), "Enter in a frame from elsewhere could send anything");
   assert.equal(keyRefusal("Space", frame), undefined, "embedded games need Space");
+  for (const tag of ["frame", "object", "embed"]) assert.ok(keyRefusal("Enter", { ...frame, tag }), tag);
+  assert.ok(tapRefusal({ tag: "button", type: "button", name: "Continue", words: "Continue Buy now", inForm: false }), "every label counts, not only the first");
   for (const key of ["BrowserBack", "Control+Enter", "F12", ""]) assert.ok(keyRefusal(key, { tag: "body", inForm: false }), key);
 });

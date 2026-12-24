@@ -71,7 +71,8 @@ export function tapRefusal(el) {
   if (/^(mailto|tel|sms|javascript|data|file):/i.test(el.href ?? "")) return "That link opens another app. Say what you would expect it to do instead.";
   if (el.tag === "a" && el.href && el.goes !== false) return undefined;
   if ((el.type === "submit" || el.type === "image") && el.inForm && !el.searchForm) return "That sends a form. This visit only looks, so stop here.";
-  if ((FINAL.test(el.name ?? "") || FINAL_ELSEWHERE.test(el.name ?? "")) && !el.searchForm) return "That sends, buys or joins something. This visit only looks, so stop here.";
+  const words = el.words ?? el.name ?? "";
+  if ((FINAL.test(words) || FINAL_ELSEWHERE.test(words)) && !el.searchForm) return "That sends, buys or joins something. This visit only looks, so stop here.";
   return undefined;
 }
 
@@ -91,7 +92,7 @@ export function keyRefusal(key, focus) {
   const enter = key === "Enter" || key === "NumpadEnter";
   if (!enter && key !== "Space" && key !== " ") return undefined;
   // A frame from another site hides what has the focus. Embedded games need Space.
-  if (focus.tag === "iframe") return enter ? "Enter could send a form in that frame. This visit only looks." : undefined;
+  if (["iframe", "frame", "object", "embed"].includes(focus.tag)) return enter ? "Enter could send a form in that frame. This visit only looks." : undefined;
   const text = focus.tag === "textarea" || (focus.tag === "input" && !/^(submit|image|button|reset|checkbox|radio)$/.test(focus.type ?? ""));
   if (!text && !["body", "html", "canvas"].includes(focus.tag)) {
     const why = tapRefusal(focus);

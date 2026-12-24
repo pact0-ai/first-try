@@ -25,6 +25,15 @@ test("a tap is judged by what it will hit, not by the block around it", async ()
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
+test("a sealed part, or a button with two labels, is judged by every word on it", async () => {
+  site.hits.length = 0;
+  await must("start", `${site.base}/sealed`);
+  assert.match((await ft("tap", "100,50")).out, /buys/, "sealed");
+  assert.match((await ft("tap", "100,150")).out, /buys/, "two labels");
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
 test("a tap on the background is not judged by the words around it", async () => {
   await must("start", `${site.base}/store`);
   await must("tap", "20,700");

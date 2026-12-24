@@ -1,7 +1,7 @@
 // Real visits in a real browser, against the local test pages.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ft, ftWith, must, site } from "./helpers.mjs";
@@ -30,6 +30,20 @@ test("a visit that is abandoned closes its browser", async () => {
   assert.ok((await ftWith(env, "look")).ok, "open while it is used");
   await new Promise((r) => setTimeout(r, 24000));
   assert.ok(!(await ftWith(env, "look")).ok, "closed once it is left alone");
+  rmSync(own, { recursive: true, force: true });
+});
+
+test("if the video recorder is gone, it says so and setup brings it back", async () => {
+  const own = mkdtempSync(join(tmpdir(), "first-try-cache-"));
+  const env = { FIRST_TRY_CACHE: own, FIRST_TRY_HOME: join(own, "visits") };
+  assert.match((await ftWith(env, "start", `${site.base}/clean`)).out, /First use/);
+  assert.ok((await ftWith(env, "setup")).ok);
+  assert.match((await ftWith(env)).out, /Ready to use/);
+  rmSync(join(own, readdirSync(own).find((d) => /^\d/.test(d)), "browsers"), { recursive: true });
+  assert.match((await ftWith(env)).out, /Not set up yet/);
+  assert.ok((await ftWith(env, "setup")).ok);
+  assert.ok((await ftWith(env, "start", `${site.base}/clean`)).ok, "and it records again");
+  await ftWith(env, "quit", "Done looking");
   rmSync(own, { recursive: true, force: true });
 });
 
