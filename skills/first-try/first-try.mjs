@@ -49,6 +49,9 @@ const ENTRY = join(ROOT, "node_modules", "@playwright", "cli", "playwright-cli.j
 const BROWSERS = join(ROOT, "browsers");
 const ready = () => existsSync(ENTRY) && existsSync(BROWSERS) && readdirSync(BROWSERS).some((d) => existsSync(join(BROWSERS, d, "INSTALLATION_COMPLETE")));
 process.env.PLAYWRIGHT_BROWSERS_PATH = BROWSERS;
+// One fixed, short place to reach the browser. AI apps move the temporary folder, sometimes
+// for each helper, and a socket path may not be longer than about 100 characters.
+process.env.PWTEST_SOCKETS_DIR ||= join(homedir(), ".cache", "first-try", "s");
 
 function pw(...args) {
   try {
@@ -56,8 +59,8 @@ function pw(...args) {
   } catch (e) {
     const all = `${e.stdout ?? ""}\n${e.stderr ?? ""}`;
     if (/is not found at|executable doesn't exist/i.test(all)) throw new Stop("This needs Google Chrome, and it isn't on this computer. Install it from https://www.google.com/chrome and start again.");
-    const said = all.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && !l.startsWith("at "));
-    throw new Stop((said[0] ?? "The browser didn't answer.").replace(/^Error:\s*/, "").slice(0, 300));
+    const said = all.split("\n").map((l) => l.trim()).filter((l) => l && !/^(#|at |Daemon pid)/.test(l));
+    throw new Stop((said[0] ?? "The browser didn't answer.").replace(/^\[?\w*Error:\s*|\]\s*\{$/g, "").slice(0, 300));
   }
 }
 
