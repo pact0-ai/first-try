@@ -103,7 +103,12 @@ const DEEPEST = `(pick, x, y) => {
     el = next;
   }
 }`;
-const describe = (ref) => JSON.parse(pw("eval", DESCRIBE, ref));
+const describe = (ref) => {
+  if (!/^(f\d+)?e\d+$/.test(ref)) throw new Stop("Use a ref from look, such as f1e12.");
+  const el = JSON.parse(pw("eval", DESCRIBE, ref));
+  if (["body", "html"].includes(el.tag)) throw new Stop("That is the whole page. Pick something on it, or a spot such as 640,400.");
+  return el;
+};
 const quote = (s) => (s ? `“${s.replace(/\s+/g, " ").slice(0, 60)}”` : "something without a name");
 
 function refuse(s, why, what) {

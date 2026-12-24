@@ -185,6 +185,14 @@ test("a tap on the picture is judged by what is really there, inside a frame too
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
+test("tapping the whole page can't press what is in its middle", async () => {
+  site.hits.length = 0;
+  await must("start", `${site.base}/middle`);
+  for (const ref of ["f1e1", "body", "text=Buy now"]) assert.ok(!(await ft("tap", ref)).ok, ref);
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
 test("a tap on the background is not judged by the words around it", async () => {
   await must("start", `${site.base}/store`);
   await must("tap", "20,700");

@@ -18,6 +18,7 @@ const PAGES = {
   "/inner": page("Inner", `<form method="post" action="/sent"><label>Nickname <input name="nick"></label></form>`),
   "/framed": page("Framed", `<h1>Framed</h1><iframe src="/till" style="position:absolute;left:100px;top:200px;width:300px;height:200px;border:40px solid #ccc"></iframe>`),
   "/till": `<!doctype html><html lang="en"><title>Till</title><body style="margin:0"><a href="#" onclick="top.location='/bought'" style="position:absolute;left:0;top:0;width:100px;height:30px">Pay</a></body></html>`,
+  "/middle": `<!doctype html><html lang="en"><title>Middle</title><body style="margin:0;height:800px"><h1>Middle</h1><button type="button" onclick="location='/bought'" style="position:absolute;left:440px;top:300px;width:400px;height:200px">Buy now</button></body></html>`,
   "/form": page("Join", `<h1>Join the club</h1><form method="post" action="/sent"><label>Nickname <input name="nick"></label> <label>Email <input type="email" name="email"></label> <button>Go</button></form><button type="button" id="js" onclick="document.forms[0].submit()">Continue</button>`),
 };
 export function serve(port = 0) {
