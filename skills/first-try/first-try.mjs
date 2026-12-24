@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { linkRefusal, landingRefusal, addressRefusal, sameSite, tapRefusal, typeRefusal, keyRefusal, unreadable } from "./rules.mjs";
+import * as inPage from "./page.mjs";
 import { buildReport } from "./report.mjs";
 import { onScreen } from "./screen.mjs";
 
@@ -77,52 +78,12 @@ function step(s, what, detail = {}) {
   save(s);
 }
 
-const DESCRIBE = `el => {
-  let own = el, control = false;
-  for (let n = el; n; n = n.parentElement || n.getRootNode().host) if (n.matches("a[href],button,input,select,textarea,summary,[role=button],[role=link]")) { own = n; control = true; break; }
-  // No button there? Then the box around it that works as one, such as a whole card.
-  // Every word a person or a screen reader gets, through slots and parts inside parts.
-  const said = (n) => {
-    if (n.nodeType === 3) return n.data;
-    if (n.nodeType !== 1 || ["SCRIPT", "STYLE"].includes(n.tagName)) return "";
-    const inside = n.tagName === "SLOT" && n.assignedNodes().length ? n.assignedNodes() : (n.shadowRoot || n).childNodes;
-    return [...["aria-label", "alt", "title", "placeholder"].map((a) => n.getAttribute(a)), ["INPUT", "BUTTON"].includes(n.tagName) && n.value, ...[...inside].map(said)].filter(Boolean).join(" ");
-  };
-  const plain = (n) => said(n).replace(/\\s+/g, " ").trim();
-  // No button there? Then the box around it that works as one, such as a whole card. A press reaches every box
-  // around it, so the outermost counts, unless it holds so much text that it is the page itself.
-  const up = (n) => { const p = n.parentElement || n.getRootNode().host; return p && !["BODY", "HTML"].includes(p.tagName) ? p : null; };
-  const hand = (n) => getComputedStyle(n).cursor === "pointer";
-  const works = (n) => !!n.onclick || n.tabIndex >= 0 || /^(menuitem|tab|option|switch|checkbox|radio|treeitem)/.test(n.getAttribute("role") || "") || (hand(n) && !(up(n) && hand(up(n))));
-  if (!control && !["BODY", "HTML"].includes(el.tagName)) for (let n = el; n; n = up(n)) if (works(n) && (!control || plain(n).length <= 300)) { own = n; control = true; }
-  const labels = [...(own.labels || []), ...(own.getAttribute("aria-labelledby") || "").split(" ").filter(Boolean).map((id) => own.getRootNode().getElementById?.(id)).filter(Boolean)];
-  const text = own.innerText || plain(own);
-  const words = [own, ...labels].flatMap((n) => [said(n), n.innerText]).join(" ").replace(/\\s+/g, " ").trim();
-  // A big box with a lot of text in it is the background, not a button.
-  const back = ["BODY", "HTML"].includes(own.tagName) || (!control && plain(own).length > 80);
-  const doc = own.ownerDocument;
-  const form = own.form || own.closest("form");
-  const fields = form ? [...form.elements].filter(f => f.name !== undefined && !["hidden","submit","button","reset"].includes(f.type) && f.tagName !== "BUTTON" && f.tagName !== "FIELDSET") : [];
-  return {
-    tag: own.tagName.toLowerCase(),
-    type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
-    name: back ? "" : (own.getAttribute("aria-label") || own.labels?.[0]?.innerText || text || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
-    words: back ? "" : words + " " + (own.getAttribute("name") || "") + " " + (own.getAttribute("name") || "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " "),
-    sealed: [el, own].some((n) => n.tagName.includes("-") && !plain(n)),
-    href: own.getAttribute("href") ? own.href : "",
-    goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),
-    role: own.getAttribute("role") || "",
-    autocomplete: own.getAttribute("autocomplete") || "",
-    inForm: !!form,
-    searchForm: !!form && (form.getAttribute("role") === "search" || (fields.length > 0 && fields.every(f => f.type === "search" || /^(q|query|search|s)$/i.test(f.name))))
-  };
-}`;
 /** What really has the focus, in whichever frame it is. */
 const FOCUS = `async page => {
   for (let frame = page.mainFrame(); ;) {
     const el = (await frame.evaluateHandle(() => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return e || document.body; })).asElement();
     const inner = el && await el.contentFrame();
-    if (!inner) return el && await el.evaluate(${DESCRIBE});
+    if (!inner) return el && await el.evaluate(${inPage.describe});
     frame = inner;
   }
 }`;
@@ -138,7 +99,7 @@ const POINT = `const point = async ([x, y], again) => {
     await direct.detach();
   } else await page.mouse.move(x, y);
   for (const f of page.frames()) {
-    const hit = await f.evaluate(() => window.__firstTry && (${DESCRIBE})(window.__firstTry)).catch(() => null);
+    const hit = await f.evaluate(() => window.__firstTry && (${inPage.describe})(window.__firstTry)).catch(() => null);
     if (hit) return hit;
   }
   return null;
@@ -146,22 +107,20 @@ const POINT = `const point = async ([x, y], again) => {
 const run = (body) => JSON.parse(pw("run-code", `async page => { ${body} }`));
 const describe = (ref) => {
   if (!/^(f\d+)?e\d+$/.test(ref)) throw new Stop("Use a ref from look, such as f1e12.");
-  const el = JSON.parse(pw("eval", DESCRIBE, ref));
+  const el = JSON.parse(pw("eval", String(inPage.describe), ref));
   if (["body", "html"].includes(el.tag)) throw new Stop("That is the whole page. Pick something on it, or a spot such as 640,400.");
   return el;
 };
-/** The middle of what a ref shows on screen. A link over two lines has its middle between them, so its first piece counts. */
+/** The middle of what a ref shows on screen. */
 const MIDDLE = `const middle = async (el) => {
   await el.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
   const box = await el.boundingBox();
-  const part = await el.evaluate((e) => { const all = e.getBoundingClientRect(), r = [...e.getClientRects()].find((q) => q.width * q.height > 1); return r ? [r.x - all.x, r.y - all.y, r.width, r.height] : null; });
+  const part = await el.evaluate(${inPage.firstPiece});
   if (!box || !part) return null;
   const [w, h] = await page.evaluate(() => [innerWidth, innerHeight]);
   const mid = (from, size, end) => Math.round((Math.max(0, from) + Math.min(end, from + size)) / 2);
   return [mid(box.x + part[0], part[2], w), mid(box.y + part[1], part[3], h)];
 };`;
-/** Is what the pointer found the thing itself, a part of it, or its label? */
-const PART_OF = `(e) => { const t = window.__firstTry; for (let n = t; n; n = n.parentNode || n.host) if (n === e) return true; return !!t && t.closest("label")?.control === e; }`;
 const quote = (s) => (s ? `“${s.replace(/\s+/g, " ").slice(0, 60)}”` : "something without a name");
 
 function refuse(s, why, what) {
@@ -170,18 +129,10 @@ function refuse(s, why, what) {
 }
 
 /**
- * The page may load what it likes. It may not leave the site or send a form.
- * Links that ask for a new tab open in this one, so the recording follows them.
+ * The page may load what it likes. It may not leave the site or post a form.
  */
 const guard = (host) => `async page => {
-  await page.context().addInitScript(() => {
-    // Sealed parts of a page are opened, so the visitor can read them and the check can see them.
-    const attach = Element.prototype.attachShadow;
-    Element.prototype.attachShadow = function (how) { return attach.call(this, { ...how, mode: "open" }); };
-    window.open = (url) => { if (url) location.href = url; return window; };
-    addEventListener("click", (e) => { for (const n of e.composedPath()) if (n.tagName === "A" && n.target) n.removeAttribute("target"); }, true);
-    addEventListener("mousemove", (e) => { window.__firstTry = e.composedPath()[0]; }, true);
-  });
+  await page.context().addInitScript(${inPage.prepare});
   const root = ${JSON.stringify(host.replace(/^www\./, ""))};
   await page.context().route("**/*", route => {
     const r = route.request();
@@ -316,12 +267,12 @@ const commands = {
     const el = spot ? null : describe(ref);
     let [at, hit, mine] = spot
       ? run(`${POINT} const at = [${spot[1]}, ${spot[2]}]; return [at, await point(at), true];`)
-      : run(`${POINT} ${MIDDLE} const el = page.locator("aria-ref=${ref}"), at = await middle(el); return at ? [at, await point(at), await el.evaluate(${PART_OF})] : [];`);
+      : run(`${POINT} ${MIDDLE} const el = page.locator("aria-ref=${ref}"), at = await middle(el); return at ? [at, await point(at), await el.evaluate(${inPage.partOf})] : [];`);
     for (let tries = 0, pressed = false; !pressed; tries++) {
       if (!hit) throw new Stop("Nothing answers there. Scroll to it, or pick another spot such as 640,400.");
       if (tries === 3) throw new Stop("What is there keeps changing, so nothing was tapped. Use look.");
       if (unreadable(hit)) throw new Stop("This visit can't see into that part of the page, so it won't tap it.");
-      const why = (el && tapRefusal(el)) ?? tapRefusal(hit);
+      const why = (el && tapRefusal(el, s.visit.landed)) ?? tapRefusal(hit, s.visit.landed);
       if (why) refuse(s, why, `did not tap ${quote((el ?? hit).name)}`);
       if (!mine) throw new Stop("Something else is on top of that. Use look, and tap a spot in the picture instead, such as 640,400.");
       // The same spot is asked again right before the press. If something else is there now, that is judged first.

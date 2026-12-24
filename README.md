@@ -47,7 +47,8 @@ anything.
 
 ## What it won't do
 
-- Sign up, buy, or send a form. It stops there and says so.
+- Sign up, buy, or send a form. It stops there and says so. On localhost it does
+  go past a form that only asks you to pick an option.
 - Fill in an email, a password or a card number.
 - Open a link that carries a key or an invitation, or leave your site.
 - Upload anything. The recording stays on your computer, and there is no tracking.

@@ -64,6 +64,15 @@ test("personal fields are never filled in", () => {
   assert.equal(typeRefusal({ tag: "input", type: "search", name: "Search", autocomplete: "" }), undefined);
 });
 
+test("a form that only asks you to choose may go on, in a build on this computer", () => {
+  const next = { ...button, type: "submit", name: "Next", inForm: true, choiceForm: true };
+  assert.equal(tapRefusal(next, "http://localhost:3000/cakes"), undefined);
+  assert.ok(tapRefusal(next, "https://example.com/cakes"), "not on a public site");
+  assert.ok(tapRefusal(next), "not when nobody says where it is");
+  assert.ok(tapRefusal({ ...next, choiceForm: false }, "http://localhost:3000/cakes"), "not if it asks for more than a choice");
+  assert.ok(tapRefusal({ ...next, name: "Place order" }, "http://localhost:3000/cakes"), "not if it buys something");
+});
+
 test("Enter can't send a form, game keys work", () => {
   assert.ok(keyRefusal("Enter", { inForm: true }));
   assert.equal(keyRefusal("Enter", { inForm: true, searchForm: true }), undefined);

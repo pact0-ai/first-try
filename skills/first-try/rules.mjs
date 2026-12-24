@@ -70,10 +70,11 @@ const FINAL_ELSEWHERE =
 /** A frame, or a part the page keeps sealed: nobody can tell what is inside. */
 export const unreadable = (el) => ["iframe", "frame", "object", "embed"].includes(el.tag) || !!el.sealed;
 
-export function tapRefusal(el) {
+/** `start` is where the visit began. A form that only asks you to choose may go on, in a build on this computer. */
+export function tapRefusal(el, start) {
   if (/^(mailto|tel|sms|javascript|data|file):/i.test(el.href ?? "")) return "That link opens another app. Say what you would expect it to do instead.";
   if (el.tag === "a" && el.href && el.goes !== false) return undefined;
-  if ((el.type === "submit" || el.type === "image") && el.inForm && !el.searchForm) return "That sends a form. This visit only looks, so stop here.";
+  if ((el.type === "submit" || el.type === "image") && el.inForm && !el.searchForm && !(el.choiceForm && start && isLocal(new URL(start).hostname))) return "That sends a form. This visit only looks, so stop here.";
   const words = `${el.name ?? ""} ${el.words ?? ""}`;
   if ((FINAL.test(words) || FINAL_ELSEWHERE.test(words)) && !el.searchForm) return "That sends, buys or joins something. This visit only looks, so stop here.";
   return undefined;
