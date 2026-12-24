@@ -54,6 +54,11 @@ test("a whole card that works as a button is judged by all its words", async () 
   await must("start", `${site.base}/plans`);
   for (const spot of ["50,20", "50,200", "50,300", "50,400"]) assert.match((await ft("tap", spot)).out, /buys/, `plans ${spot}`);
   await must("quit", "Just looking");
+  const out = await must("start", `${site.base}/last`);
+  assert.match((await ft("tap", "50,50")).out, /can't see into/, "a sealed part inside a card");
+  for (const spot of ["50,130", "50,250"]) assert.match((await ft("tap", spot)).out, /buys/, `last ${spot}`);
+  assert.match((await ft("type", refOf(out, "Contact"), "me")).out, /personal/, "a mail field known only by its name in the code");
+  await must("quit", "Just looking");
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
