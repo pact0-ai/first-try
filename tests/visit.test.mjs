@@ -165,6 +165,25 @@ test("a page that jumps away by itself is never read off the site", async () => 
   await must("quit", "It kept jumping");
 });
 
+test("a form inside a frame is not sent either", async () => {
+  site.hits.length = 0;
+  const out = await must("start", `${site.base}/embedded`);
+  await must("tap", out.match(/textbox "Nickname" \[ref=([^\]]+)\]/)[1]);
+  assert.ok(!(await ft("key", "Enter")).ok, "Enter inside the frame");
+  await must("tap", refOf(await must("look"), "Continue"));
+  await must("quit", "It needs a form");
+  assert.deepEqual(site.hits.filter((h) => !h.startsWith("GET ")), []);
+});
+
+test("a tap is checked before it lands, not only after", async () => {
+  await ft("start", `${site.base}/restless`); // may already say the page keeps jumping
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.match((await ft("tap", "60,60")).out, /leaves the site|keeps sending/);
+  assert.match((await ft("review")).out, /Finish the visit first/);
+  await must("quit", "It kept jumping");
+  assert.ok(!(await must("review")).includes("Tapped"), "nothing was tapped on the other site");
+});
+
 test("a link the server sends off the site brings the visit back", async () => {
   const out = await must("start", `${site.base}/bounce`);
   assert.match(await must("tap", refOf(out, "Our partners")), /leaves the site/);

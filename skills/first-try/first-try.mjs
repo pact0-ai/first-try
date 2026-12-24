@@ -88,6 +88,18 @@ const DESCRIBE = `el => {
     searchForm: !!form && (form.getAttribute("role") === "search" || (fields.length > 0 && fields.every(f => f.type === "search" || /^(q|query|search|s)$/i.test(f.name))))
   };
 }`;
+/** What really has the focus, or sits at a spot: looks inside frames of the same site. */
+const DEEPEST = `(pick, x, y) => {
+  let doc = document, el = pick(doc, x, y);
+  for (;;) {
+    const root = el && (el.shadowRoot || (el.tagName === "IFRAME" && el.contentDocument));
+    if (!root) return el || document.body;
+    if (el.tagName === "IFRAME") { const r = el.getBoundingClientRect(); x -= r.x; y -= r.y; }
+    const next = pick(root, x, y);
+    if (!next || next === el) return el;
+    el = next;
+  }
+}`;
 const describe = (ref) => JSON.parse(pw("eval", DESCRIBE, ref));
 const quote = (s) => (s ? `“${s.replace(/\s+/g, " ").slice(0, 60)}”` : "something without a name");
 
@@ -108,9 +120,11 @@ const guard = (host) => `async page => {
   const root = ${JSON.stringify(host.replace(/^www\./, ""))};
   await page.context().route("**/*", route => {
     const r = route.request();
-    if (!r.isNavigationRequest() || r.frame().parentFrame()) return route.fallback();
+    if (!r.isNavigationRequest()) return route.fallback();
+    if (r.method() !== "GET") return route.abort("blockedbyclient");
+    if (r.frame().parentFrame()) return route.fallback();
     const h = new URL(r.url()).hostname;
-    if (r.method() !== "GET" || !(h === root || h.endsWith("." + root))) return route.abort("blockedbyclient");
+    if (!(h === root || h.endsWith("." + root))) return route.abort("blockedbyclient");
     return route.fallback();
   });
 }`;
@@ -223,11 +237,12 @@ const commands = {
   async tap([ref]) {
     const s = load();
     if (!ref) throw new Stop("Tap what? Use a ref from look, such as f1e12, or a spot such as 640,400.");
+    const before = await stay(s);
+    if (!before) return console.log(AWAY);
     const spot = String(ref).match(/^(\d+),(\d+)$/);
-    const el = spot ? JSON.parse(pw("eval", `() => (${DESCRIBE})(document.elementFromPoint(${spot[1]}, ${spot[2]}) || document.body)`)) : describe(ref);
+    const el = spot ? JSON.parse(pw("eval", `() => (${DESCRIBE})((${DEEPEST})((d, x, y) => d.elementFromPoint(x, y), ${spot[1]}, ${spot[2]}))`)) : describe(ref);
     const why = tapRefusal(el);
     if (why) refuse(s, why, `did not tap ${quote(el.name)}`);
-    const before = where().url;
     step(s, spot ? `Tapped the picture at ${ref}` : `Tapped ${quote(el.name)}`);
     if (spot) pw("run-code", `async page => { await page.mouse.click(${spot[1]}, ${spot[2]}); }`);
     else pw("click", ref);
@@ -235,9 +250,10 @@ const commands = {
     if (!after) return console.log(AWAY);
     console.log(after === before ? "Tapped. Same address. Use look to see what changed." : `Tapped. Now on ${after}. Use look.`);
   },
-  type([ref, text]) {
+  async type([ref, text]) {
     const s = load();
     if (!ref || text === undefined) throw new Stop('Both parts are needed: type <ref> "text"');
+    if (!(await stay(s))) return console.log(AWAY);
     const el = describe(ref);
     const why = typeRefusal(el);
     if (why) refuse(s, why, `did not fill in ${quote(el.name)}`);
@@ -247,7 +263,8 @@ const commands = {
   },
   async key([key = "", seconds]) {
     const s = load();
-    const focus = JSON.parse(pw("eval", `() => (${DESCRIBE})(document.activeElement || document.body)`));
+    if (!(await stay(s))) return console.log(AWAY);
+    const focus = JSON.parse(pw("eval", `() => (${DESCRIBE})((${DEEPEST})((d) => d.activeElement))`));
     const why = keyRefusal(key, focus);
     if (why) refuse(s, why, `did not press ${key}`);
     const hold = Math.min(5, Math.max(0, Number(seconds) || 0));

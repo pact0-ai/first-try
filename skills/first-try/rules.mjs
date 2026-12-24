@@ -90,6 +90,8 @@ export function keyRefusal(key, focus) {
   if (!KEY.test(key)) return "Only single keys, such as ArrowLeft, Space or a letter.";
   const enter = key === "Enter" || key === "NumpadEnter";
   if (!enter && key !== "Space" && key !== " ") return undefined;
+  // A frame from another site hides what has the focus. Embedded games need Space.
+  if (focus.tag === "iframe") return enter ? "Enter could send a form in that frame. This visit only looks." : undefined;
   const text = focus.tag === "textarea" || (focus.tag === "input" && !/^(submit|image|button|reset|checkbox|radio)$/.test(focus.type ?? ""));
   if (!text && !["body", "html", "canvas"].includes(focus.tag)) {
     const why = tapRefusal(focus);

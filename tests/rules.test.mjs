@@ -123,5 +123,8 @@ test("no key gets around what a tap may not do", () => {
   assert.equal(keyRefusal("k", { tag: "body", type: "", name: "", inForm: false }), undefined);
   for (const el of [{ tag: "div", role: "button" }, { tag: "li", role: "menuitem" }, { tag: "input", type: "checkbox" }]) assert.ok(keyRefusal("Enter", { type: "", inForm: false, ...el, name: "Pay now" }), el.role ?? el.type);
   assert.equal(keyRefusal("Space", { tag: "input", type: "text", name: "Send to", inForm: false }), undefined, "a space in a text field");
+  const frame = { tag: "iframe", type: "", name: "", inForm: false };
+  assert.ok(keyRefusal("Enter", frame), "Enter in a frame from elsewhere could send anything");
+  assert.equal(keyRefusal("Space", frame), undefined, "embedded games need Space");
   for (const key of ["BrowserBack", "Control+Enter", "F12", ""]) assert.ok(keyRefusal(key, { tag: "body", inForm: false }), key);
 });

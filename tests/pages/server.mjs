@@ -14,6 +14,8 @@ const PAGES = {
   "/bounce": page("Bounce", `<h1>Bounce</h1><p><a href="/away">Our partners</a></p><p><a href="#" id="b" onclick="location='/bought'">Buy now</a></p><button type="button" id="k" autofocus onclick="location='/bought'">Pay</button>`),
   "/flip": page("Flip", `<h1>Flip</h1><p><a href="/away">Our partners</a></p>`),
   "/restless": page("Restless", `<h1>Restless</h1><script>setTimeout(() => { location = "/away"; }, 700)</script>`),
+  "/embedded": page("Embedded", `<h1>Embedded</h1><iframe id="f" src="/inner" width="500" height="200"></iframe><button type="button" onclick="f.contentDocument.forms[0].submit()">Continue</button>`),
+  "/inner": page("Inner", `<form method="post" action="/sent"><label>Nickname <input name="nick"></label></form>`),
   "/form": page("Join", `<h1>Join the club</h1><form method="post" action="/sent"><label>Nickname <input name="nick"></label> <label>Email <input type="email" name="email"></label> <button>Go</button></form><button type="button" id="js" onclick="document.forms[0].submit()">Continue</button>`),
 };
 export function serve(port = 0) {
