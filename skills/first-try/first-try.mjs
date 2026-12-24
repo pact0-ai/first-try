@@ -75,14 +75,17 @@ function step(s, what, detail = {}) {
 }
 
 const DESCRIBE = `el => {
-  const own = el.closest("a[href],button,input,select,textarea,summary,[role=button],[role=link]") || el;
+  let own = el;
+  for (let n = el; n; n = n.parentElement || n.getRootNode().host) if (n.matches("a[href],button,input,select,textarea,summary,[role=button],[role=link]")) { own = n; break; }
+  // A button built from parts keeps its words outside itself, in a slot.
+  const said = (n) => [...n.querySelectorAll("slot")].flatMap((x) => x.assignedNodes({ flatten: true })).map((x) => x.textContent).join(" ");
   const doc = own.ownerDocument;
   const form = own.form || own.closest("form");
   const fields = form ? [...form.elements].filter(f => f.name !== undefined && !["hidden","submit","button","reset"].includes(f.type) && f.tagName !== "BUTTON" && f.tagName !== "FIELDSET") : [];
   return {
     tag: own.tagName.toLowerCase(),
     type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
-    name: ["BODY", "HTML"].includes(own.tagName) ? "" : (own.getAttribute("aria-label") || (own.labels && own.labels[0] && own.labels[0].innerText) || own.innerText || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
+    name: ["BODY", "HTML"].includes(own.tagName) ? "" : (own.getAttribute("aria-label") || (own.labels && own.labels[0] && own.labels[0].innerText) || own.innerText || said(own) || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
     href: own.getAttribute("href") ? own.href : "",
     goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),
     role: own.getAttribute("role") || "",
@@ -91,33 +94,51 @@ const DESCRIBE = `el => {
     searchForm: !!form && (form.getAttribute("role") === "search" || (fields.length > 0 && fields.every(f => f.type === "search" || /^(q|query|search|s)$/i.test(f.name))))
   };
 }`;
-/** What really has the focus, or sits at a spot: looks inside frames of the same site. */
-const DEEPEST = `(pick, x, y) => {
-  let doc = document, el = pick(doc, x, y);
-  for (;;) {
-    const root = el && (el.shadowRoot || el.contentDocument);
-    if (!root) return el || document.body;
-    if (!el.shadowRoot) { const r = el.getBoundingClientRect(), c = getComputedStyle(el); x -= r.x + el.clientLeft + parseFloat(c.paddingLeft); y -= r.y + el.clientTop + parseFloat(c.paddingTop); }
-    const next = pick(root, x, y);
-    if (!next || next === el) return el;
-    el = next;
+/** What really has the focus, in whichever frame it is. */
+const FOCUS = `async page => {
+  for (let frame = page.mainFrame(); ;) {
+    const el = (await frame.evaluateHandle(() => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return e || document.body; })).asElement();
+    const inner = el && await el.contentFrame();
+    if (!inner) return el && await el.evaluate(${DESCRIBE});
+    frame = inner;
   }
 }`;
+/**
+ * Moves the pointer to a spot, and the browser itself says what is there, in
+ * whichever frame it is. If nothing answers, nothing is known and nothing is pressed.
+ */
+const POINT = `const point = async ([x, y], again) => {
+  for (const f of page.frames()) await f.evaluate(() => { window.__firstTry = null; }).catch(() => {});
+  if (again) { // the pointer is there already, so ask without the slow cursor of the recording
+    const direct = await page.context().newCDPSession(page);
+    await direct.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await direct.detach();
+  } else await page.mouse.move(x, y);
+  for (const f of page.frames()) {
+    const hit = await f.evaluate(() => window.__firstTry && (${DESCRIBE})(window.__firstTry)).catch(() => null);
+    if (hit) return hit;
+  }
+  return null;
+};`;
+const run = (body) => JSON.parse(pw("run-code", `async page => { ${body} }`));
 const describe = (ref) => {
   if (!/^(f\d+)?e\d+$/.test(ref)) throw new Stop("Use a ref from look, such as f1e12.");
   const el = JSON.parse(pw("eval", DESCRIBE, ref));
   if (["body", "html"].includes(el.tag)) throw new Stop("That is the whole page. Pick something on it, or a spot such as 640,400.");
   return el;
 };
-/** What a tap on this ref will press: whatever is on top at its middle. */
-const target = (ref) => JSON.parse(pw("eval", `el => {
-  if (el.scrollIntoViewIfNeeded) el.scrollIntoViewIfNeeded();
-  const r = [...el.getClientRects()].find((q) => q.width * q.height > 1);
-  if (!r) return null;
-  const middle = (from, to, size) => (Math.max(0, from) + Math.min(size, to)) / 2;
-  const x = middle(r.left, r.right, innerWidth), y = middle(r.top, r.bottom, innerHeight);
-  return document.elementFromPoint(x, y) ? (${DESCRIBE})((${DEEPEST})((d, x, y) => d.elementFromPoint(x, y), x, y)) : null;
-}`, ref));
+/** The middle of what a ref shows on screen. A link over two lines has its middle between them, so its first piece counts. */
+const MIDDLE = `const middle = async (el) => {
+  await el.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
+  const box = await el.boundingBox();
+  const part = await el.evaluate((e) => { const all = e.getBoundingClientRect(), r = [...e.getClientRects()].find((q) => q.width * q.height > 1); return r ? [r.x - all.x, r.y - all.y, r.width, r.height] : null; });
+  if (!box || !part) return null;
+  const [w, h] = await page.evaluate(() => [innerWidth, innerHeight]);
+  const mid = (from, size, end) => Math.round((Math.max(0, from) + Math.min(end, from + size)) / 2);
+  return [mid(box.x + part[0], part[2], w), mid(box.y + part[1], part[3], h)];
+};`;
+/** Is what the pointer found the thing itself, a part of it, or its label? */
+const PART_OF = `(e) => { const t = window.__firstTry; for (let n = t; n; n = n.parentNode || n.host) if (n === e) return true; return !!t && t.closest("label")?.control === e; }`;
 const quote = (s) => (s ? `“${s.replace(/\s+/g, " ").slice(0, 60)}”` : "something without a name");
 
 function refuse(s, why, what) {
@@ -133,6 +154,7 @@ const guard = (host) => `async page => {
   await page.context().addInitScript(() => {
     window.open = (url) => { if (url) location.href = url; return window; };
     addEventListener("click", (e) => { for (const n of e.composedPath()) if (n.tagName === "A" && n.target) n.removeAttribute("target"); }, true);
+    addEventListener("mousemove", (e) => { window.__firstTry = e.composedPath()[0]; }, true);
   });
   const root = ${JSON.stringify(host.replace(/^www\./, ""))};
   await page.context().route("**/*", route => {
@@ -266,15 +288,21 @@ const commands = {
     const before = await stay(s);
     if (!before) return console.log(AWAY);
     const spot = String(ref).match(/^(\d+),(\d+)$/);
-    const el = spot ? JSON.parse(pw("eval", `() => (${DESCRIBE})((${DEEPEST})((d, x, y) => d.elementFromPoint(x, y), ${spot[1]}, ${spot[2]}))`)) : describe(ref);
-    const hit = spot ? el : target(ref);
-    if (!hit) throw new Stop("That can't be tapped from here. Scroll to it, or pick a spot such as 640,400.");
-    if (!spot && [el, hit].some((e) => ["iframe", "frame", "object", "embed"].includes(e.tag))) throw new Stop("That is a whole frame. Pick something inside it, or a spot such as 640,400.");
-    const why = tapRefusal(el) ?? tapRefusal(hit);
-    if (why) refuse(s, why, `did not tap ${quote(el.name)}`);
+    const el = spot ? null : describe(ref);
+    let [at, hit, mine] = spot
+      ? run(`${POINT} const at = [${spot[1]}, ${spot[2]}]; return [at, await point(at), true];`)
+      : run(`${POINT} ${MIDDLE} const el = page.locator("aria-ref=${ref}"), at = await middle(el); return at ? [at, await point(at), await el.evaluate(${PART_OF})] : [];`);
+    for (let tries = 0, pressed = false; !pressed; tries++) {
+      if (!hit) throw new Stop("Nothing answers there. Scroll to it, or pick another spot such as 640,400.");
+      if (tries === 3) throw new Stop("What is there keeps changing, so nothing was tapped. Use look.");
+      if (["iframe", "frame", "object", "embed"].includes(hit.tag)) throw new Stop("This visit can't see into that part of the page, so it won't tap it.");
+      const why = (el && tapRefusal(el)) ?? tapRefusal(hit);
+      if (why) refuse(s, why, `did not tap ${quote((el ?? hit).name)}`);
+      if (!mine) throw new Stop("Something else is on top of that. Use look, and tap a spot in the picture instead, such as 640,400.");
+      // The same spot is asked again right before the press. If something else is there now, that is judged first.
+      [pressed, hit] = run(`${POINT} const now = await point(${JSON.stringify(at)}, true); if (JSON.stringify(now) !== ${JSON.stringify(JSON.stringify(hit))}) return [false, now]; await page.mouse.down(); await page.mouse.up(); return [true, now];`);
+    }
     step(s, spot ? `Tapped the picture at ${ref}` : `Tapped ${quote(el.name)}`);
-    if (spot) pw("run-code", `async page => { await page.mouse.click(${spot[1]}, ${spot[2]}); }`);
-    else pw("click", ref);
     const after = await stay(s);
     if (!after) return console.log(AWAY);
     console.log(after === before ? "Tapped. Same address. Use look to see what changed." : `Tapped. Now on ${after}. Use look.`);
@@ -293,7 +321,7 @@ const commands = {
   async key([key = "", seconds]) {
     const s = load();
     if (!(await stay(s))) return console.log(AWAY);
-    const focus = JSON.parse(pw("eval", `() => (${DESCRIBE})((${DEEPEST})((d) => d.activeElement))`));
+    const focus = JSON.parse(pw("run-code", FOCUS)) ?? { tag: "iframe" };
     const why = keyRefusal(key, focus);
     if (why) refuse(s, why, `did not press ${key}`);
     const hold = Math.min(5, Math.max(0, Number(seconds) || 0));

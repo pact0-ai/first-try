@@ -1,0 +1,32 @@
+// Real visits in a real browser, against the local test pages.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { ft, must, refOf, site } from "./helpers.mjs";
+
+test("tapping the whole page can't press what is in its middle", async () => {
+  site.hits.length = 0;
+  await must("start", `${site.base}/middle`);
+  for (const ref of ["f1e1", "body", "text=Buy now"]) assert.ok(!(await ft("tap", ref)).ok, ref);
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
+test("a tap is judged by what it will hit, not by the block around it", async () => {
+  site.hits.length = 0;
+  const out = await must("start", `${site.base}/block`);
+  const block = await ft("tap", refOf(out, "Our story"));
+  assert.ok(!block.ok, "a block with a Buy button in its middle");
+  assert.match(block.out, /buys/);
+  const frame = out.match(/iframe[^\n]*\[ref=([^\]]+)\]/);
+  assert.ok(frame, out);
+  assert.ok(!(await ft("tap", frame[1])).ok, "a frame as a whole");
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
+test("a tap on the background is not judged by the words around it", async () => {
+  await must("start", `${site.base}/store`);
+  await must("tap", "20,700");
+  await must("quit", "Just looking");
+});
