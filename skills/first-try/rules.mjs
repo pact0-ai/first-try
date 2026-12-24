@@ -71,7 +71,7 @@ export function tapRefusal(el) {
   if (/^(mailto|tel|sms|javascript|data|file):/i.test(el.href ?? "")) return "That link opens another app. Say what you would expect it to do instead.";
   if (el.tag === "a" && el.href && el.goes !== false) return undefined;
   if ((el.type === "submit" || el.type === "image") && el.inForm && !el.searchForm) return "That sends a form. This visit only looks, so stop here.";
-  const words = el.words ?? el.name ?? "";
+  const words = `${el.name ?? ""} ${el.words ?? ""}`;
   if ((FINAL.test(words) || FINAL_ELSEWHERE.test(words)) && !el.searchForm) return "That sends, buys or joins something. This visit only looks, so stop here.";
   return undefined;
 }

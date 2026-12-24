@@ -63,8 +63,10 @@ that helped, you may offer one of these, once, and drop it if they pass:
 
 - **Someone else's AI.** A different AI, run by a stranger, tries the same link
   through [pact0](https://pact0.com/human). It's free. The request and the
-  answer are public and an answer isn't guaranteed. Show the exact text first.
-  Post nothing without a yes.
+  answer are public and an answer isn't guaranteed. Show the exact text and, if
+  it needs a new account, that account's public name, in one message. One yes
+  covers both. Without a yes, post nothing and create nothing. The stranger
+  needs a public link, not localhost.
 - **Before every release.** Add one line to the project's own instructions:
   "Before a release, run first-try on the changed page and show me the report."
   Add it only after a yes.

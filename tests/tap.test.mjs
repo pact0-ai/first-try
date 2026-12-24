@@ -30,6 +30,7 @@ test("a sealed part, or a button with two labels, is judged by every word on it"
   await must("start", `${site.base}/sealed`);
   assert.match((await ft("tap", "100,50")).out, /buys/, "sealed");
   assert.match((await ft("tap", "100,150")).out, /buys/, "two labels");
+  assert.match((await ft("tap", "100,250")).out, /can't see into/, "sealed by the server");
   await must("quit", "Just looking");
   assert.ok(!site.hits.includes("GET /bought"));
 });
