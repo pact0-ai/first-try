@@ -129,5 +129,8 @@ test("no key gets around what a tap may not do", () => {
   for (const tag of ["frame", "object", "embed"]) assert.ok(keyRefusal("Enter", { ...frame, tag }), tag);
   assert.ok(tapRefusal({ tag: "button", type: "button", name: "Continue", words: "Continue Buy now", inForm: false }), "every label counts, not only the first");
   assert.ok(tapRefusal({ tag: "button", type: "button", name: "checkout", words: "", inForm: false }), "the name counts too");
+  const sealed = { tag: "slow-pay", type: "", name: "", words: "", inForm: false };
+  for (const key of ["Enter", "Space"]) assert.ok(keyRefusal(key, sealed), `${key} on a sealed part`);
+  assert.equal(tapRefusal({ tag: "button", type: "button", name: "", words: "", inForm: false }), undefined, "games have buttons without words");
   for (const key of ["BrowserBack", "Control+Enter", "F12", ""]) assert.ok(keyRefusal(key, { tag: "body", inForm: false }), key);
 });

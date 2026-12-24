@@ -35,6 +35,14 @@ test("a sealed part, or a button with two labels, is judged by every word on it"
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
+test("a button with a picture instead of words is judged by what the picture says", async () => {
+  site.hits.length = 0;
+  await must("start", `${site.base}/pictures`);
+  for (const spot of ["150,50", "150,150", "150,250"]) assert.match((await ft("tap", spot)).out, /buys/, spot);
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
 test("a tap on the background is not judged by the words around it", async () => {
   await must("start", `${site.base}/store`);
   await must("tap", "20,700");

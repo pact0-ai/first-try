@@ -67,6 +67,9 @@ const FINAL =
 const FINAL_ELSEWHERE =
   /(^|\s)(köp(a|er)?|beställ\w*|registrera|skicka|(jetzt )?kaufen|bestellen|anmelden|registrieren|senden|acheter|achetez|commander|s'inscrire|envoyer|envoyez|comprar|registrarse|enviar|suscribirse)(?![\p{L}])/iu;
 
+/** A frame, or a part the page keeps sealed: nobody can tell what is inside. */
+export const unreadable = (el) => ["iframe", "frame", "object", "embed"].includes(el.tag) || (el.tag.includes("-") && !el.name && !el.words);
+
 export function tapRefusal(el) {
   if (/^(mailto|tel|sms|javascript|data|file):/i.test(el.href ?? "")) return "That link opens another app. Say what you would expect it to do instead.";
   if (el.tag === "a" && el.href && el.goes !== false) return undefined;
@@ -92,7 +95,8 @@ export function keyRefusal(key, focus) {
   const enter = key === "Enter" || key === "NumpadEnter";
   if (!enter && key !== "Space" && key !== " ") return undefined;
   // A frame from another site hides what has the focus. Embedded games need Space.
-  if (["iframe", "frame", "object", "embed"].includes(focus.tag)) return enter ? "Enter could send a form in that frame. This visit only looks." : undefined;
+  if (focus.tag.includes("-") && unreadable(focus)) return "This visit can't see into that part of the page, so it won't press it.";
+  if (unreadable(focus)) return enter ? "Enter could send a form in that frame. This visit only looks." : undefined;
   const text = focus.tag === "textarea" || (focus.tag === "input" && !/^(submit|image|button|reset|checkbox|radio)$/.test(focus.type ?? ""));
   if (!text && !["body", "html", "canvas"].includes(focus.tag)) {
     const why = tapRefusal(focus);

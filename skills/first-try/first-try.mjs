@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { linkRefusal, landingRefusal, addressRefusal, sameSite, tapRefusal, typeRefusal, keyRefusal } from "./rules.mjs";
+import { linkRefusal, landingRefusal, addressRefusal, sameSite, tapRefusal, typeRefusal, keyRefusal, unreadable } from "./rules.mjs";
 import { buildReport } from "./report.mjs";
 import { onScreen } from "./screen.mjs";
 
@@ -91,7 +91,7 @@ const DESCRIBE = `el => {
     tag: own.tagName.toLowerCase(),
     type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
     name: page ? "" : (own.getAttribute("aria-label") || own.labels?.[0]?.innerText || text || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
-    words: page ? "" : [own.getAttribute("aria-label"), own.labels?.[0]?.innerText, own.innerText, said(own), ["INPUT", "BUTTON"].includes(own.tagName) && own.value, own.placeholder, own.getAttribute("name"), own.title].filter(Boolean).join(" ").trim(),
+    words: page ? "" : [own.getAttribute("aria-label"), own.labels?.[0]?.innerText, own.innerText, said(own), ["INPUT", "BUTTON"].includes(own.tagName) && own.value, own.placeholder, own.getAttribute("name"), own.title, own.alt, ...(own.getAttribute("aria-labelledby") || "").split(/\\s+/).map((id) => id && doc.getElementById(id)?.textContent), ...[...own.querySelectorAll("[alt],[aria-label],[title],title")].flatMap((n) => [n.getAttribute("alt"), n.getAttribute("aria-label"), n.getAttribute("title"), n.tagName === "title" && n.textContent])].filter(Boolean).join(" ").trim(),
     href: own.getAttribute("href") ? own.href : "",
     goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),
     role: own.getAttribute("role") || "",
@@ -303,7 +303,7 @@ const commands = {
     for (let tries = 0, pressed = false; !pressed; tries++) {
       if (!hit) throw new Stop("Nothing answers there. Scroll to it, or pick another spot such as 640,400.");
       if (tries === 3) throw new Stop("What is there keeps changing, so nothing was tapped. Use look.");
-      if (["iframe", "frame", "object", "embed"].includes(hit.tag) || (hit.tag.includes("-") && !hit.words)) throw new Stop("This visit can't see into that part of the page, so it won't tap it.");
+      if (unreadable(hit)) throw new Stop("This visit can't see into that part of the page, so it won't tap it.");
       const why = (el && tapRefusal(el)) ?? tapRefusal(hit);
       if (why) refuse(s, why, `did not tap ${quote((el ?? hit).name)}`);
       if (!mine) throw new Stop("Something else is on top of that. Use look, and tap a spot in the picture instead, such as 640,400.");
