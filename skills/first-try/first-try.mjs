@@ -1,0 +1,315 @@
+#!/usr/bin/env node
+// First Try: a first-time visit to one link, recorded.
+// Every command is one step. Nothing is uploaded.
+
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { linkRefusal, tapRefusal, typeRefusal, keyRefusal } from "./rules.mjs";
+import { buildReport } from "./report.mjs";
+import { onScreen } from "./screen.mjs";
+
+const PLAYWRIGHT = "0.1.27";
+const HOME = process.env.FIRST_TRY_HOME ?? join(homedir(), "first-try");
+const CURRENT = join(HOME, ".current");
+const SESSION = `first-try-${createHash("sha256").update(HOME).digest("hex").slice(0, 8)}`;
+const ABANDONED_MS = 10 * 60_000;
+const MAX_STUCK = 3;
+const DEFAULT_GOAL = "Work out what this is for. Then try to do the main thing it offers.";
+
+const HELP = `first-try, a first-time visit to one link, recorded
+
+  setup                                   first use only: fetch the browser driver
+  start <link> [--goal "..."] [--phone]   open the link and start recording
+  look                                    what is on screen now, with refs like f1e12
+  tap <ref>  or  tap <x>,<y>              tap something, or a spot in the picture
+  type <ref> "text"                       type into a field
+  key <key> [seconds]                     press a key, like ArrowLeft or Space, or hold it
+  scroll down|up                          move one screen
+  back                                    go back
+  wait <seconds>                          wait, 10 at most
+  think "..."                             say what you think right now
+  stuck "expected" "what happened" [ref]  mark a moment you got stuck (3 at most)
+  done "..."  or  quit "..."              finish: you got there, or you gave up
+  review                                  after the visit: every step, moment and picture
+  fix <number> "..."                      add a fix for a stuck moment to the report
+  open                                    show the report in the person's own browser`;
+
+class Stop extends Error {}
+
+const ROOT = join(homedir(), ".cache", "first-try", PLAYWRIGHT);
+const ENTRY = join(ROOT, "node_modules", "@playwright", "cli", "playwright-cli.js");
+const READY = join(ROOT, "ready");
+
+function pw(...args) {
+  try {
+    return execFileSync(process.execPath, [ENTRY, `-s=${SESSION}`, "--raw", ...args], { encoding: "utf8", cwd: HOME, timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] }).trim();
+  } catch (e) {
+    const all = `${e.stdout ?? ""}\n${e.stderr ?? ""}`;
+    if (/is not found at|executable doesn't exist/i.test(all)) throw new Stop("This needs Google Chrome, and it isn't on this computer. Install it from https://www.google.com/chrome and start again.");
+    const said = all.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && !l.startsWith("at "));
+    throw new Stop((said[0] ?? "The browser didn't answer.").replace(/^Error:\s*/, "").slice(0, 300));
+  }
+}
+
+const load = () => {
+  if (!existsSync(CURRENT)) throw new Stop("No visit is running. Begin with: start <link>");
+  const dir = readFileSync(CURRENT, "utf8");
+  return { dir, visit: JSON.parse(readFileSync(join(dir, "visit.json"), "utf8")) };
+};
+const running = () => {
+  if (!existsSync(CURRENT)) return false;
+  const { visit } = load();
+  return !visit.ending && Date.now() - visit.recordingFrom - 1000 * (visit.steps.at(-1)?.at ?? 0) < ABANDONED_MS;
+};
+const save = ({ dir, visit }) => writeFileSync(join(dir, "visit.json"), JSON.stringify(visit, null, 2));
+
+function step(s, what, detail = {}) {
+  s.visit.steps.push({ at: Math.max(0, Math.round((Date.now() - s.visit.recordingFrom) / 100) / 10), what, ...detail });
+  save(s);
+}
+
+const DESCRIBE = `el => {
+  const form = el.closest("form");
+  const fields = form ? [...form.elements].filter(f => f.name !== undefined && !["hidden","submit","button","reset"].includes(f.type) && f.tagName !== "BUTTON" && f.tagName !== "FIELDSET") : [];
+  const own = el.closest("a[href],button,input,select,textarea,[role=button],[role=link]") || el;
+  return {
+    tag: own.tagName.toLowerCase(),
+    type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
+    name: (own.getAttribute("aria-label") || (own.labels && own.labels[0] && own.labels[0].innerText) || own.innerText || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
+    href: own.getAttribute("href") ? own.href : "",
+    autocomplete: own.getAttribute("autocomplete") || "",
+    inForm: !!form,
+    searchForm: !!form && (form.getAttribute("role") === "search" || (fields.length > 0 && fields.every(f => f.type === "search" || /^(q|query|search|s)$/i.test(f.name))))
+  };
+}`;
+const describe = (ref) => JSON.parse(pw("eval", DESCRIBE, ref));
+const quote = (s) => (s ? `“${s.replace(/\s+/g, " ").slice(0, 60)}”` : "something without a name");
+
+function refuse(s, why, what) {
+  step(s, `Held back: ${what}`, { held: why });
+  throw new Stop(why);
+}
+
+/**
+ * The page may load what it likes. It may not leave the site or send a form.
+ * Links that ask for a new tab open in this one, so the recording follows them.
+ */
+const guard = (host) => `async page => {
+  await page.context().addInitScript(() => {
+    window.open = (url) => { if (url) location.href = url; return window; };
+    addEventListener("click", (e) => { for (const n of e.composedPath()) if (n.tagName === "A" && n.target) n.removeAttribute("target"); }, true);
+  });
+  const root = ${JSON.stringify(host.replace(/^www\./, ""))};
+  await page.context().route("**/*", route => {
+    const r = route.request();
+    if (!r.isNavigationRequest() || r.frame().parentFrame()) return route.fallback();
+    const h = new URL(r.url()).hostname;
+    if (r.method() !== "GET" || !(h === root || h.endsWith("." + root))) return route.abort("blockedbyclient");
+    return route.fallback();
+  });
+}`;
+
+const where = () => {
+  const [url, title] = JSON.parse(pw("eval", "() => [location.href, document.title]"));
+  return { url, title };
+};
+
+const commands = {
+  setup() {
+    if (existsSync(READY)) return console.log("Ready.");
+    const windows = process.platform === "win32";
+    mkdirSync(ROOT, { recursive: true });
+    console.log("Fetching Playwright from npm and its video recorder from playwright.dev, into ~/.cache.");
+    try {
+      execFileSync(windows ? "npm.cmd" : "npm", ["install", "--prefix", ROOT, "--ignore-scripts", "--no-audit", "--no-fund", `@playwright/cli@${PLAYWRIGHT}`], { stdio: "ignore", shell: windows });
+      execFileSync(process.execPath, [ENTRY, "install-browser", "ffmpeg"], { stdio: "ignore" });
+    } catch {
+      throw new Stop("The download didn't finish. Check the connection and run setup again.");
+    }
+    writeFileSync(READY, "");
+    console.log("Ready.");
+  },
+  start(args) {
+    if (!existsSync(READY)) throw new Stop("First use: this needs Playwright, a free browser driver, and its video recorder (about 22 MB together). Ask the person you work for, then run: setup");
+    const phone = args.includes("--phone");
+    const g = args.indexOf("--goal");
+    const goal = (g >= 0 && args[g + 1]) || DEFAULT_GOAL;
+    const link = args.find((a, i) => !a.startsWith("--") && (g < 0 || i !== g + 1));
+    if (!link) throw new Stop("Which link? start https://example.com");
+    const why = linkRefusal(link);
+    if (why) throw new Stop(why);
+    if (running()) throw new Stop("Another visit is still running. Finish it first with done or quit, or wait ten minutes.");
+    mkdirSync(HOME, { recursive: true });
+    try { pw("close"); } catch { /* nothing was open */ }
+    const host = new URL(link).hostname;
+    const dir = join(HOME, `${host}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}`);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    pw("open", ...(phone ? ["--mobile"] : []));
+    if (!phone) pw("resize", "1280", "800");
+    // A site may send its visitors on, for example to www. That address counts as the site.
+    pw("goto", link);
+    const landed = where();
+    const moved = linkRefusal(landed.url);
+    if (moved) { pw("close"); throw new Stop(moved); }
+    pw("run-code", guard(new URL(landed.url).hostname));
+    pw("goto", "about:blank");
+    pw("video-start", join(dir, "visit.webm"), "--cursor", "--fps=10", ...(phone ? [] : ["--size=960x600"]));
+    pw("video-show-actions", "--duration=700", "--title-style=display:none", "--point-style=width:22px;height:22px;border-radius:50%;background:rgba(226,61,40,.75)");
+    const s = { dir, visit: { link, landed: landed.url, title: landed.title, goal, phone, startedAt: new Date().toISOString(), recordingFrom: Date.now(), steps: [], stuck: [], ending: null } };
+    writeFileSync(CURRENT, dir);
+    pw("goto", link);
+    step(s, `Opened ${host}`);
+    console.log(`Recording. Goal: ${goal}\nSay your first impression with: think "..."\n`);
+    commands.look();
+  },
+  look() {
+    const { dir } = load();
+    const { url, title } = where();
+    const [w, h, y, full] = JSON.parse(pw("eval", "() => [innerWidth, innerHeight, Math.round(scrollY), document.documentElement.scrollHeight]"));
+    const picture = join(dir, "now.png");
+    pw("screenshot", `--filename=${picture}`);
+    const below = Math.max(0, full - y - h);
+    console.log(`${title || "(no title)"}  ${url}\n\n${onScreen(pw("snapshot", "--boxes"), w, h) || "(nothing readable, open the picture)"}\n\n${below > 40 ? `More below: ${(below / h).toFixed(1)} screens. Use scroll.` : "This is the end of the page."}\nPicture (${w} by ${h}): ${picture}`);
+  },
+  tap([ref]) {
+    const s = load();
+    if (!ref) throw new Stop("Tap what? Use a ref from look, such as f1e12, or a spot such as 640,400.");
+    const spot = String(ref).match(/^(\d+),(\d+)$/);
+    const el = spot ? JSON.parse(pw("eval", `() => (${DESCRIBE})(document.elementFromPoint(${spot[1]}, ${spot[2]}) || document.body)`)) : describe(ref);
+    const why = tapRefusal(el);
+    if (why) refuse(s, why, `did not tap ${quote(el.name)}`);
+    const before = where().url;
+    step(s, spot ? `Tapped the picture at ${ref}` : `Tapped ${quote(el.name)}`);
+    if (spot) pw("run-code", `async page => { await page.mouse.click(${spot[1]}, ${spot[2]}); }`);
+    else pw("click", ref);
+    const after = where().url;
+    if (after.startsWith("chrome-error:")) {
+      pw("go-back");
+      step(s, "That link left the site, so the visit stayed here", { held: el.href });
+      console.log(`That link leaves the site (${new URL(el.href || before).hostname}). You are back on the page. This is not a problem with the page.`);
+      return;
+    }
+    console.log(after === before ? "Tapped. Same address. Use look to see what changed." : `Tapped. Now on ${after}. Use look.`);
+  },
+  type([ref, text]) {
+    const s = load();
+    if (!ref || text === undefined) throw new Stop('Both parts are needed: type <ref> "text"');
+    const el = describe(ref);
+    const why = typeRefusal(el);
+    if (why) refuse(s, why, `did not fill in ${quote(el.name)}`);
+    step(s, `Typed “${String(text).slice(0, 80)}” into ${quote(el.name)}`);
+    pw("fill", ref, String(text));
+    console.log("Typed.");
+  },
+  key([key = "", seconds]) {
+    const s = load();
+    const focus = JSON.parse(pw("eval", `() => (${DESCRIBE})(document.activeElement || document.body)`));
+    const why = keyRefusal(key, focus);
+    if (why) refuse(s, why, `did not press ${key}`);
+    const hold = Math.min(5, Math.max(0, Number(seconds) || 0));
+    step(s, hold ? `Held ${key} for ${hold} s` : `Pressed ${key}`);
+    pw("run-code", `async page => { await page.keyboard.press(${JSON.stringify(key === "Space" ? " " : key)}, { delay: ${hold * 1000 || 60} }); }`);
+    console.log("Pressed.");
+  },
+  scroll([dir = "down"]) {
+    const s = load();
+    step(s, `Scrolled ${dir === "up" ? "up" : "down"}`);
+    pw("run-code", `async page => { const h = page.viewportSize().height; await page.mouse.wheel(0, ${dir === "up" ? "-" : ""}h * 0.8); await page.waitForTimeout(300); }`);
+    console.log("Scrolled. Use look.");
+  },
+  back() {
+    const s = load();
+    step(s, "Went back");
+    pw("go-back");
+    console.log("Back. Use look.");
+  },
+  wait([seconds = "2"]) {
+    const s = load();
+    const n = Math.min(10, Math.max(0.5, Number(seconds) || 2));
+    step(s, `Waited ${n} s`);
+    pw("run-code", `async page => { await page.waitForTimeout(${n * 1000}); }`);
+    console.log("Waited.");
+  },
+  think([text]) {
+    const s = load();
+    if (!text) throw new Stop('Say it in one sentence: think "..."');
+    step(s, text, { thought: true });
+    console.log("Noted.");
+  },
+  stuck([expected, happened, ref]) {
+    const s = load();
+    if (!expected || !happened) throw new Stop('Both parts are needed: stuck "what I expected" "what happened"');
+    if (s.visit.stuck.length >= MAX_STUCK) throw new Stop("Three is the most. Keep the ones that cost you the most, then finish.");
+    const n = s.visit.stuck.length + 1;
+    if (ref) pw("eval", "el => { el.scrollIntoView({ block: 'center' }); }", ref);
+    pw("screenshot", `--filename=${join(s.dir, `stuck-${n}.png`)}`);
+    step(s, `Got stuck: ${happened}`, { stuck: n });
+    s.visit.stuck.push({ n, at: s.visit.steps.at(-1).at, page: where().url, expected, happened, fix: "" });
+    save(s);
+    console.log(`Marked at ${s.visit.stuck.at(-1).at} s. Carry on if you can, or finish.`);
+  },
+  done: (a) => finish(true, a),
+  quit: (a) => finish(false, a),
+  review() {
+    const { dir, visit: v } = load();
+    if (!v.ending) throw new Stop("Finish the visit first.");
+    const ended = v.ending.gotThere ? "Got there" : v.ending.held ? "Stopped by this tool's own rule, not by the page" : "Gave up";
+    console.log(`${v.link}\nGoal: ${v.goal}\n${ended}: ${v.ending.why}\n`);
+    for (const m of v.stuck) console.log(`Stuck ${m.n} at ${m.at} s on ${m.page}\n  expected: ${m.expected}\n  happened: ${m.happened}\n  picture:  ${join(dir, `stuck-${m.n}.png`)}\n`);
+    for (const x of v.steps) console.log(`${String(x.at).padStart(6)} s  ${x.thought ? "thought: " : ""}${x.what}`);
+    console.log(`\nReport: ${join(dir, "report.html")}`);
+  },
+  open() {
+    const { dir, visit } = load();
+    if (!visit.ending) throw new Stop("Finish the visit first.");
+    const file = join(dir, "report.html");
+    const [app, ...rest] = { darwin: ["open"], win32: ["cmd", "/c", "start", ""] }[process.platform] ?? ["xdg-open"];
+    try {
+      if (!process.env.FIRST_TRY_NO_OPEN) execFileSync(app, [...rest, file], { stdio: "ignore", timeout: 10_000 });
+      console.log(`Opened ${file}`);
+    } catch {
+      console.log(`Couldn't open it here. The report is ${file}`);
+    }
+  },
+  fix([n, text]) {
+    const s = load();
+    const m = s.visit.stuck.find((x) => x.n === Number(n));
+    if (!m) throw new Stop(`There is no stuck moment ${n}.`);
+    if (!s.visit.ending) throw new Stop("Finish the visit first.");
+    m.fix = String(text ?? "").trim();
+    save(s);
+    console.log(buildReport(s.dir, s.visit));
+  },
+};
+
+function finish(gotThere, [why]) {
+  const s = load();
+  if (s.visit.ending) throw new Stop("This visit is already finished.");
+  if (!why) throw new Stop('Say why in one sentence: done "..." or quit "..."');
+  step(s, why, { thought: true });
+  pw("run-code", "async page => { await page.waitForTimeout(900); }");
+  pw("video-stop");
+  pw("close");
+  // Stopped by this tool's own rule, not by the page.
+  const held = !gotThere && s.visit.steps.slice(-4).some((x) => x.held && !x.held.startsWith("http"));
+  s.visit.ending = { gotThere, why, held };
+  save(s);
+  console.log(`${gotThere ? "Got there." : held ? "Stopped at the point where this tool never goes further." : "Gave up."} ${s.visit.stuck.length} stuck moment(s).\nReport: ${buildReport(s.dir, s.visit)}`);
+}
+
+const [name, ...args] = process.argv.slice(2);
+if (!name || !Object.hasOwn(commands, name)) {
+  console.log(`${existsSync(READY) ? "Ready to use." : "Not set up yet. Ask first, then run: setup"}\n\n${HELP}`);
+  process.exit(name && !["help", "--help", "-h"].includes(name) ? 2 : 0);
+}
+try {
+  commands[name](args);
+} catch (e) {
+  if (!(e instanceof Stop)) throw e;
+  console.error(e.message);
+  process.exit(1);
+}
