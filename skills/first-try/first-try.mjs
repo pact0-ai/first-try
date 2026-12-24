@@ -112,8 +112,11 @@ const describe = (ref) => {
 /** What a tap on this ref will press: whatever is on top at its middle. */
 const target = (ref) => JSON.parse(pw("eval", `el => {
   if (el.scrollIntoViewIfNeeded) el.scrollIntoViewIfNeeded();
-  const r = el.getBoundingClientRect();
-  return (${DESCRIBE})((${DEEPEST})((d, x, y) => d.elementFromPoint(x, y), r.x + r.width / 2, r.y + r.height / 2));
+  const r = [...el.getClientRects()].find((q) => q.width * q.height > 1);
+  if (!r) return null;
+  const middle = (from, to, size) => (Math.max(0, from) + Math.min(size, to)) / 2;
+  const x = middle(r.left, r.right, innerWidth), y = middle(r.top, r.bottom, innerHeight);
+  return document.elementFromPoint(x, y) ? (${DESCRIBE})((${DEEPEST})((d, x, y) => d.elementFromPoint(x, y), x, y)) : null;
 }`, ref));
 const quote = (s) => (s ? `“${s.replace(/\s+/g, " ").slice(0, 60)}”` : "something without a name");
 
@@ -264,8 +267,10 @@ const commands = {
     if (!before) return console.log(AWAY);
     const spot = String(ref).match(/^(\d+),(\d+)$/);
     const el = spot ? JSON.parse(pw("eval", `() => (${DESCRIBE})((${DEEPEST})((d, x, y) => d.elementFromPoint(x, y), ${spot[1]}, ${spot[2]}))`)) : describe(ref);
-    if (!spot && ["iframe", "frame", "object", "embed"].includes(el.tag)) throw new Stop("That is a whole frame. Pick something inside it, or a spot such as 640,400.");
-    const why = tapRefusal(el) ?? (spot ? undefined : tapRefusal(target(ref)));
+    const hit = spot ? el : target(ref);
+    if (!hit) throw new Stop("That can't be tapped from here. Scroll to it, or pick a spot such as 640,400.");
+    if (!spot && [el, hit].some((e) => ["iframe", "frame", "object", "embed"].includes(e.tag))) throw new Stop("That is a whole frame. Pick something inside it, or a spot such as 640,400.");
+    const why = tapRefusal(el) ?? tapRefusal(hit);
     if (why) refuse(s, why, `did not tap ${quote(el.name)}`);
     step(s, spot ? `Tapped the picture at ${ref}` : `Tapped ${quote(el.name)}`);
     if (spot) pw("run-code", `async page => { await page.mouse.click(${spot[1]}, ${spot[2]}); }`);

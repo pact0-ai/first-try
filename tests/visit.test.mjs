@@ -206,6 +206,17 @@ test("a tap is judged by what it will hit, not by the block around it", async ()
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
+test("a block taller than the screen, or with a hidden frame in its middle, is judged too", async () => {
+  site.hits.length = 0;
+  let out = await must("start", `${site.base}/tall`);
+  assert.match((await ft("tap", refOf(out, "Tall story"))).out, /buys/);
+  await must("quit", "Just looking");
+  out = await must("start", `${site.base}/around`);
+  assert.match((await ft("tap", refOf(out, "Quiet corner"))).out, /whole frame/);
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
 test("a tap on the background is not judged by the words around it", async () => {
   await must("start", `${site.base}/store`);
   await must("tap", "20,700");
