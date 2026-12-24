@@ -52,7 +52,10 @@ anything.
 - Open a link that carries a key or an invitation, or leave your site.
 - Upload anything. The recording stays on your computer, and there is no tracking.
 
-Your AI app still sends what it reads on the page to its own model, as always.
+These limits catch the ordinary cases, not every trick a page can play. A page
+can still save what is typed while it is typed, and buttons with unusual names
+can do unusual things. Use a test copy for anything that must not be touched.
+Your AI app also sends what it reads on the page to its own model, as always.
 
 ## Then try a stranger's AI
 

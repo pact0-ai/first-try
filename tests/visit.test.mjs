@@ -146,6 +146,19 @@ test("a link that opens a new tab is followed, and one that leaves the site is n
   await must("done", "The calculator opened");
 });
 
+test("a link the server sends off the site brings the visit back", async () => {
+  const out = await must("start", `${site.base}/bounce`);
+  assert.match(await must("tap", refOf(out, "Our partners")), /leaves the site/);
+  const back = await must("look");
+  assert.match(back, /Bounce/);
+  assert.ok(!back.includes("Split a bill"), "nothing from the other site is read");
+  assert.ok(!(await ft("tap", refOf(back, "Buy now"))).ok, "a link that is really a button");
+  assert.ok(!(await ft("key", "Enter")).ok, "Enter on a focused Pay button");
+  assert.ok(!(await ft("key", "Space")).ok, "Space on a focused Pay button");
+  await must("quit", "enough");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
 test("without Chrome it says what to do", async () => {
   const r = await ftWith({ PLAYWRIGHT_MCP_EXECUTABLE_PATH: "/nonexistent/chrome" }, "start", `${site.base}/clean`);
   assert.ok(!r.ok);

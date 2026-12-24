@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as rules from "../skills/first-try/rules.mjs";
+const { landingRefusal, addressRefusal } = rules;
 import { linkRefusal, tapRefusal, typeRefusal, keyRefusal, sameSite } from "../skills/first-try/rules.mjs";
 
 const link = { tag: "a", type: "", name: "", href: "", inForm: false };
@@ -34,7 +36,7 @@ test("links that carry access are refused, and the refusal never repeats them", 
 });
 
 test("only web pages, and never a private network", () => {
-  for (const u of ["file:///etc/passwd", "javascript:alert(1)", "not a link", "http://169.254.169.254/latest", "http://10.0.0.4/", "http://192.168.1.1/", "http://172.20.0.2/", "http://[fd00::1]/"])
+  for (const u of ["file:///etc/passwd", "javascript:alert(1)", "not a link", "http://169.254.169.254/latest", "http://10.0.0.4/", "http://192.168.1.1/", "http://172.20.0.2/", "http://[fd00::1]/", "http://[::1]/", "http://[::ffff:192.168.1.1]/", "http://[::ffff:127.0.0.1]/", "http://[fe90::1]/", "http://100.100.1.1/", "http://0.0.0.0/"])
     assert.ok(linkRefusal(u), u);
 });
 
@@ -76,4 +78,46 @@ test("it stays on the site it was given", () => {
   assert.ok(!sameSite("https://example.com/", "https://example.org/"));
   assert.ok(!sameSite("https://a.vercel.app/", "https://b.vercel.app/"));
   assert.ok(!sameSite("https://example.com/", "https://badexample.com/"));
+});
+
+test("a public name that points into a private network is refused", () => {
+  assert.equal(addressRefusal("example.com", ["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"]), undefined);
+  assert.equal(addressRefusal("localhost", ["127.0.0.1", "::1"]), undefined);
+  for (const a of ["127.0.0.1", "10.1.2.3", "::1", "::ffff:10.0.0.1", "169.254.169.254"]) assert.ok(addressRefusal("example.com", ["93.184.215.14", a]), a);
+});
+
+test("a public link may not land on this computer or in a private network", () => {
+  assert.equal(landingRefusal("https://example.com/", "https://www.example.com/en"), undefined);
+  assert.equal(landingRefusal("http://localhost:3000/", "http://localhost:3000/login"), undefined);
+  assert.ok(landingRefusal("https://example.com/", "http://localhost:3000/"));
+  assert.ok(landingRefusal("https://example.com/", "http://127.0.0.1:3000/"));
+  assert.ok(landingRefusal("https://example.com/", "http://192.168.1.1/"));
+});
+
+test("another port on this computer is another site", () => {
+  assert.ok(sameSite("http://localhost:3000/", "http://localhost:3000/a"));
+  assert.ok(!sameSite("http://localhost:3000/", "http://localhost:5432/"));
+});
+
+test("a link that is really a button is judged as a button", () => {
+  assert.ok(tapRefusal({ ...link, name: "Buy now", href: "https://x.com/shop#", goes: false }));
+  assert.equal(tapRefusal({ ...link, name: "Join", href: "https://x.com/#join", goes: true }), undefined);
+  assert.equal(tapRefusal({ ...link, name: "Next slide", href: "https://x.com/#", goes: false }), undefined);
+});
+
+test("buying and joining are refused in other languages too, and so are picture buttons", () => {
+  for (const name of ["Köp nu", "Jetzt kaufen", "Anmelden", "Acheter", "Comprar ahora", "Skicka"]) assert.ok(tapRefusal({ ...button, name }), name);
+  assert.ok(tapRefusal({ ...button, tag: "input", type: "image", inForm: true }));
+  for (const name of ["Compress image", "Command menu", "Comprehensive view", "Envoy settings", "Sender list", "Payload", "Bookmarks"]) assert.equal(tapRefusal({ ...button, name }), undefined, name);
+});
+
+test("no key gets around what a tap may not do", () => {
+  for (const key of ["Enter", "NumpadEnter", "\n", "\r"]) assert.ok(keyRefusal(key, { tag: "input", type: "text", inForm: true }), JSON.stringify(key));
+  for (const key of ["Enter", "Space", " "]) {
+    assert.ok(keyRefusal(key, { ...button, name: "Buy now" }), key);
+    assert.equal(keyRefusal(key, { ...button, name: "Start game" }), undefined, key);
+  }
+  assert.equal(keyRefusal("Space", { tag: "body", type: "", name: "Buy a boat and send it to sea", inForm: false }), undefined, "a game that listens to the page");
+  assert.equal(keyRefusal("k", { tag: "body", type: "", name: "", inForm: false }), undefined);
+  for (const key of ["BrowserBack", "Control+Enter", "F12", ""]) assert.ok(keyRefusal(key, { tag: "body", inForm: false }), key);
 });
