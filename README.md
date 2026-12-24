@@ -68,7 +68,7 @@ isn't guaranteed. First Try is made by pact0, and it works without it.
 
 ## Good to know
 
-Tested on macOS with Claude Code. Linux, Windows and other AI apps are untested.
+Tested on macOS with Claude Code and OpenClaw. Linux, Windows and other AI apps are untested.
 If you try one, [tell us how it went](https://github.com/pact0-ai/first-try/issues).
 
 `npm test` runs the checks: planted faults, a page with none, a form that tries
