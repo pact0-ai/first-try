@@ -13,7 +13,7 @@ const PAGES = {
   "/tabs": page("Tabs", `<h1>Tabs</h1><p><a href="/clean" target="_blank">Open the calculator</a></p><p><a href="https://example.org/" target="_blank">Another site</a></p>`),
   "/bounce": page("Bounce", `<h1>Bounce</h1><p><a href="/away">Our partners</a></p><p><a href="#" id="b" onclick="location='/bought'">Buy now</a></p><button type="button" id="k" autofocus onclick="location='/bought'">Pay</button>`),
   "/flip": page("Flip", `<h1>Flip</h1><p><a href="/away">Our partners</a></p>`),
-  "/restless": page("Restless", `<h1>Restless</h1><script>setTimeout(() => { location = "/away"; }, 700)</script>`),
+  "/restless": page("Restless", `<h1>Restless</h1><script>if (sessionStorage.been) setTimeout(() => { location = "/away"; }, 700); sessionStorage.been = 1</script>`), // where a link first lands counts as the site, so it jumps from the second time on
   "/embedded": page("Embedded", `<h1>Embedded</h1><iframe id="f" src="/inner" width="500" height="200"></iframe><button type="button" onclick="f.contentDocument.forms[0].submit()">Continue</button>`),
   "/inner": page("Inner", `<form method="post" action="/sent"><label>Nickname <input name="nick"></label></form>`),
   "/framed": page("Framed", `<h1>Framed</h1><iframe src="/till" style="position:absolute;left:100px;top:200px;width:300px;height:200px;border:40px solid #ccc"></iframe>`),
