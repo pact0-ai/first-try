@@ -109,6 +109,12 @@ const describe = (ref) => {
   if (["body", "html"].includes(el.tag)) throw new Stop("That is the whole page. Pick something on it, or a spot such as 640,400.");
   return el;
 };
+/** What a tap on this ref will press: whatever is on top at its middle. */
+const target = (ref) => JSON.parse(pw("eval", `el => {
+  if (el.scrollIntoViewIfNeeded) el.scrollIntoViewIfNeeded();
+  const r = el.getBoundingClientRect();
+  return (${DESCRIBE})((${DEEPEST})((d, x, y) => d.elementFromPoint(x, y), r.x + r.width / 2, r.y + r.height / 2));
+}`, ref));
 const quote = (s) => (s ? `“${s.replace(/\s+/g, " ").slice(0, 60)}”` : "something without a name");
 
 function refuse(s, why, what) {
@@ -258,7 +264,8 @@ const commands = {
     if (!before) return console.log(AWAY);
     const spot = String(ref).match(/^(\d+),(\d+)$/);
     const el = spot ? JSON.parse(pw("eval", `() => (${DESCRIBE})((${DEEPEST})((d, x, y) => d.elementFromPoint(x, y), ${spot[1]}, ${spot[2]}))`)) : describe(ref);
-    const why = tapRefusal(el);
+    if (!spot && ["iframe", "frame", "object", "embed"].includes(el.tag)) throw new Stop("That is a whole frame. Pick something inside it, or a spot such as 640,400.");
+    const why = tapRefusal(el) ?? (spot ? undefined : tapRefusal(target(ref)));
     if (why) refuse(s, why, `did not tap ${quote(el.name)}`);
     step(s, spot ? `Tapped the picture at ${ref}` : `Tapped ${quote(el.name)}`);
     if (spot) pw("run-code", `async page => { await page.mouse.click(${spot[1]}, ${spot[2]}); }`);

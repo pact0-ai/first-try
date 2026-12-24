@@ -193,6 +193,19 @@ test("tapping the whole page can't press what is in its middle", async () => {
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
+test("a tap is judged by what it will hit, not by the block around it", async () => {
+  site.hits.length = 0;
+  const out = await must("start", `${site.base}/block`);
+  const block = await ft("tap", refOf(out, "Our story"));
+  assert.ok(!block.ok, "a block with a Buy button in its middle");
+  assert.match(block.out, /buys/);
+  const frame = out.match(/iframe[^\n]*\[ref=([^\]]+)\]/);
+  assert.ok(frame, out);
+  assert.ok(!(await ft("tap", frame[1])).ok, "a frame as a whole");
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
 test("a tap on the background is not judged by the words around it", async () => {
   await must("start", `${site.base}/store`);
   await must("tap", "20,700");
