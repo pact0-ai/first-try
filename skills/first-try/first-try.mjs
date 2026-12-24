@@ -89,9 +89,10 @@ const DESCRIBE = `el => {
   };
   const labels = [...(own.labels || []), ...(own.getAttribute("aria-labelledby") || "").split(" ").filter(Boolean).map((id) => own.getRootNode().getElementById?.(id)).filter(Boolean)];
   const text = own.innerText || said(own).replace(/\\s+/g, " ").trim();
-  const words = [own, ...labels].map(said).join(" ").replace(/\\s+/g, " ").trim();
+  const words = [own, ...labels].flatMap((n) => [said(n), n.innerText]).join(" ").replace(/\\s+/g, " ").trim();
   // A big box with a lot of text in it is the background, not a button.
-  const back = ["BODY", "HTML"].includes(own.tagName) || (!control && words.length > 80);
+  const works = !!own.onclick || own.tabIndex >= 0 || getComputedStyle(own).cursor === "pointer" || /^(menuitem|tab|option|switch|checkbox|radio|treeitem)/.test(own.getAttribute("role") || "");
+  const back = ["BODY", "HTML"].includes(own.tagName) || (!control && !works && said(own).length > 80);
   const doc = own.ownerDocument;
   const form = own.form || own.closest("form");
   const fields = form ? [...form.elements].filter(f => f.name !== undefined && !["hidden","submit","button","reset"].includes(f.type) && f.tagName !== "BUTTON" && f.tagName !== "FIELDSET") : [];
@@ -99,7 +100,7 @@ const DESCRIBE = `el => {
     tag: own.tagName.toLowerCase(),
     type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
     name: back ? "" : (own.getAttribute("aria-label") || own.labels?.[0]?.innerText || text || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
-    words: back ? "" : words,
+    words: back ? "" : words + " " + (own.getAttribute("name") || ""),
     sealed: own.tagName.includes("-") && !words,
     href: own.getAttribute("href") ? own.href : "",
     goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),

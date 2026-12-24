@@ -46,6 +46,14 @@ test("a button with a picture instead of words is judged by what the picture say
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
+test("a whole card that works as a button is judged by all its words", async () => {
+  site.hits.length = 0;
+  await must("start", `${site.base}/cards`);
+  for (const spot of ["200,120", "200,270", "200,350", "200,450"]) assert.match((await ft("tap", spot)).out, /buys/, spot);
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
 test("a tap on the background is not judged by the words around it", async () => {
   await must("start", `${site.base}/store`);
   await must("tap", "20,700");
