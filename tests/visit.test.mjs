@@ -175,6 +175,16 @@ test("a form inside a frame is not sent either", async () => {
   assert.deepEqual(site.hits.filter((h) => !h.startsWith("GET ")), []);
 });
 
+test("a tap on the picture is judged by what is really there, inside a frame too", async () => {
+  site.hits.length = 0;
+  await must("start", `${site.base}/framed`);
+  const r = await ft("tap", "150,250");
+  assert.ok(!r.ok, r.out);
+  assert.match(r.out, /buys/);
+  await must("quit", "It wants money");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
 test("a tap is checked before it lands, not only after", async () => {
   await ft("start", `${site.base}/restless`); // may already say the page keeps jumping
   await new Promise((r) => setTimeout(r, 1500));

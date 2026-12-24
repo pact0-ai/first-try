@@ -54,7 +54,8 @@ anything.
 
 These limits catch the ordinary cases, not every trick a page can play. A page
 can still save what is typed while it is typed, and buttons with unusual names
-can do unusual things. Use a test copy for anything that must not be touched.
+can do unusual things. Inside a frame from another site, such as an embedded
+game, it can't see what a tap on the picture will press. Use a test copy for anything that must not be touched.
 Your AI app also sends what it reads on the page to its own model, as always.
 
 ## Then try a stranger's AI

@@ -74,6 +74,7 @@ function step(s, what, detail = {}) {
 
 const DESCRIBE = `el => {
   const own = el.closest("a[href],button,input,select,textarea,summary,[role=button],[role=link]") || el;
+  const doc = own.ownerDocument;
   const form = own.form || own.closest("form");
   const fields = form ? [...form.elements].filter(f => f.name !== undefined && !["hidden","submit","button","reset"].includes(f.type) && f.tagName !== "BUTTON" && f.tagName !== "FIELDSET") : [];
   return {
@@ -81,7 +82,7 @@ const DESCRIBE = `el => {
     type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
     name: (own.getAttribute("aria-label") || (own.labels && own.labels[0] && own.labels[0].innerText) || own.innerText || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
     href: own.getAttribute("href") ? own.href : "",
-    goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== location.href.split("#")[0] || (own.hash.length > 1 && !!document.getElementById(own.hash.slice(1)))),
+    goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),
     role: own.getAttribute("role") || "",
     autocomplete: own.getAttribute("autocomplete") || "",
     inForm: !!form,
@@ -92,9 +93,9 @@ const DESCRIBE = `el => {
 const DEEPEST = `(pick, x, y) => {
   let doc = document, el = pick(doc, x, y);
   for (;;) {
-    const root = el && (el.shadowRoot || (el.tagName === "IFRAME" && el.contentDocument));
+    const root = el && (el.shadowRoot || el.contentDocument);
     if (!root) return el || document.body;
-    if (el.tagName === "IFRAME") { const r = el.getBoundingClientRect(); x -= r.x; y -= r.y; }
+    if (!el.shadowRoot) { const r = el.getBoundingClientRect(), c = getComputedStyle(el); x -= r.x + el.clientLeft + parseFloat(c.paddingLeft); y -= r.y + el.clientTop + parseFloat(c.paddingTop); }
     const next = pick(root, x, y);
     if (!next || next === el) return el;
     el = next;
