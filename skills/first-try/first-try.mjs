@@ -80,7 +80,7 @@ const DESCRIBE = `el => {
   return {
     tag: own.tagName.toLowerCase(),
     type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
-    name: (own.getAttribute("aria-label") || (own.labels && own.labels[0] && own.labels[0].innerText) || own.innerText || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
+    name: ["BODY", "HTML"].includes(own.tagName) ? "" : (own.getAttribute("aria-label") || (own.labels && own.labels[0] && own.labels[0].innerText) || own.innerText || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
     href: own.getAttribute("href") ? own.href : "",
     goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),
     role: own.getAttribute("role") || "",

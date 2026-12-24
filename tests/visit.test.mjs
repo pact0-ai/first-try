@@ -185,6 +185,12 @@ test("a tap on the picture is judged by what is really there, inside a frame too
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
+test("a tap on the background is not judged by the words around it", async () => {
+  await must("start", `${site.base}/store`);
+  await must("tap", "20,700");
+  await must("quit", "Just looking");
+});
+
 test("a tap is checked before it lands, not only after", async () => {
   await ft("start", `${site.base}/restless`); // may already say the page keeps jumping
   await new Promise((r) => setTimeout(r, 1500));
