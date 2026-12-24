@@ -82,6 +82,7 @@ const DESCRIBE = `el => {
     name: (own.getAttribute("aria-label") || (own.labels && own.labels[0] && own.labels[0].innerText) || own.innerText || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
     href: own.getAttribute("href") ? own.href : "",
     goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== location.href.split("#")[0] || (own.hash.length > 1 && !!document.getElementById(own.hash.slice(1)))),
+    role: own.getAttribute("role") || "",
     autocomplete: own.getAttribute("autocomplete") || "",
     inForm: !!form,
     searchForm: !!form && (form.getAttribute("role") === "search" || (fields.length > 0 && fields.every(f => f.type === "search" || /^(q|query|search|s)$/i.test(f.name))))
@@ -115,23 +116,51 @@ const guard = (host) => `async page => {
 }`;
 
 const where = () => {
-  const [url, title] = JSON.parse(pw("eval", "() => [location.href, document.title]"));
-  return { url, title };
+  const [url, title, w, h, y, full] = JSON.parse(pw("eval", "() => [location.href, document.title, innerWidth, innerHeight, Math.round(scrollY), document.documentElement.scrollHeight]"));
+  return { url, title, w, h, below: Math.max(0, full - y - h) };
+};
 };
 
 const AWAY = "That leaves the site, so you are back where you were. This is not a problem with the page.";
 
-/** After every step: still on the site? If not, go back before anything is read. */
-function stay(s) {
-  const { url } = where();
-  if (/^https?:/.test(url) && sameSite(s.visit.landed, url)) {
-    s.visit.last = url;
+const inside = async (host) => addressRefusal(host, (await lookup(host.replace(/^\[|\]$/g, ""), { all: true }).catch(() => [])).map((a) => a.address));
+
+/** The page now, or undefined if the visit has no business being there. */
+async function here(s) {
+  const place = where();
+  return /^https?:/.test(place.url) && sameSite(s.visit.landed, place.url) && !(await inside(new URL(place.url).hostname)) ? place : undefined;
+}
+
+function leave() {
+  pw("goto", "about:blank");
+  throw new Stop("This page keeps sending visitors to another site, so there is nothing left to look at. Finish with quit.");
+}
+
+/** After every step: still on the site? If not, go back once, and check that too. */
+async function stay(s) {
+  const place = await here(s);
+  if (place) {
+    s.visit.last = place.url;
     save(s);
-    return url;
+    return place.url;
   }
-  pw("goto", s.visit.last ?? s.visit.landed);
   step(s, "That led off the site, so the visit stayed here");
+  pw("goto", s.visit.last ?? s.visit.landed);
+  if (!(await here(s))) leave();
   return undefined;
+}
+
+/** Takes a picture and a reading, and keeps them only if the visit was on the site before and after. */
+async function read(s, picture, take) {
+  for (let i = 0; i < 2; i++) {
+    if (!(await stay(s))) console.log(AWAY);
+    pw("screenshot", `--filename=${picture}`);
+    const got = take?.();
+    const place = await here(s);
+    if (place) return { ...place, got };
+    rmSync(picture, { force: true });
+  }
+  leave();
 }
 
 const commands = {
@@ -159,8 +188,8 @@ const commands = {
     const why = linkRefusal(link);
     if (why) throw new Stop(why);
     const name = new URL(link).hostname;
-    const inside = addressRefusal(name, (await lookup(name.replace(/^\[|\]$/g, ""), { all: true }).catch(() => [])).map((a) => a.address));
-    if (inside) throw new Stop(inside);
+    const refused = await inside(name);
+    if (refused) throw new Stop(refused);
     if (running()) throw new Stop("Another visit is still running. Finish it first with done or quit, or wait ten minutes.");
     mkdirSync(HOME, { recursive: true });
     try { pw("close"); } catch { /* nothing was open */ }
@@ -173,7 +202,7 @@ const commands = {
     // A site may send its visitors on, for example to www. That address counts as the site.
     pw("goto", link);
     const landed = where();
-    const moved = landingRefusal(link, landed.url);
+    const moved = landingRefusal(link, landed.url) ?? (await inside(new URL(landed.url).hostname));
     if (moved) { pw("close"); throw new Stop(moved); }
     pw("run-code", guard(new URL(landed.url).hostname));
     pw("goto", "about:blank");
@@ -184,20 +213,15 @@ const commands = {
     pw("goto", link);
     step(s, `Opened ${host}`);
     console.log(`Recording. Goal: ${goal}\nSay your first impression with: think "..."\n`);
-    commands.look();
+    await commands.look();
   },
-  look() {
+  async look() {
     const s = load();
-    const { dir } = s;
-    if (!stay(s)) console.log(AWAY);
-    const { url, title } = where();
-    const [w, h, y, full] = JSON.parse(pw("eval", "() => [innerWidth, innerHeight, Math.round(scrollY), document.documentElement.scrollHeight]"));
-    const picture = join(dir, "now.png");
-    pw("screenshot", `--filename=${picture}`);
-    const below = Math.max(0, full - y - h);
-    console.log(`${title || "(no title)"}  ${url}\n\n${onScreen(pw("snapshot", "--boxes"), w, h) || "(nothing readable, open the picture)"}\n\n${below > 40 ? `More below: ${(below / h).toFixed(1)} screens. Use scroll.` : "This is the end of the page."}\nPicture (${w} by ${h}): ${picture}`);
+    const picture = join(s.dir, "now.png");
+    const { url, title, w, h, below, got } = await read(s, picture, () => pw("snapshot", "--boxes"));
+    console.log(`${title || "(no title)"}  ${url}\n\n${onScreen(got, w, h) || "(nothing readable, open the picture)"}\n\n${below > 40 ? `More below: ${(below / h).toFixed(1)} screens. Use scroll.` : "This is the end of the page."}\nPicture (${w} by ${h}): ${picture}`);
   },
-  tap([ref]) {
+  async tap([ref]) {
     const s = load();
     if (!ref) throw new Stop("Tap what? Use a ref from look, such as f1e12, or a spot such as 640,400.");
     const spot = String(ref).match(/^(\d+),(\d+)$/);
@@ -208,7 +232,7 @@ const commands = {
     step(s, spot ? `Tapped the picture at ${ref}` : `Tapped ${quote(el.name)}`);
     if (spot) pw("run-code", `async page => { await page.mouse.click(${spot[1]}, ${spot[2]}); }`);
     else pw("click", ref);
-    const after = stay(s);
+    const after = await stay(s);
     if (!after) return console.log(AWAY);
     console.log(after === before ? "Tapped. Same address. Use look to see what changed." : `Tapped. Now on ${after}. Use look.`);
   },
@@ -222,7 +246,7 @@ const commands = {
     pw("fill", ref, String(text));
     console.log("Typed.");
   },
-  key([key = "", seconds]) {
+  async key([key = "", seconds]) {
     const s = load();
     const focus = JSON.parse(pw("eval", `() => (${DESCRIBE})(document.activeElement || document.body)`));
     const why = keyRefusal(key, focus);
@@ -230,7 +254,7 @@ const commands = {
     const hold = Math.min(5, Math.max(0, Number(seconds) || 0));
     step(s, hold ? `Held ${key} for ${hold} s` : `Pressed ${key}`);
     pw("run-code", `async page => { await page.keyboard.press(${JSON.stringify(key === "Space" ? " " : key)}, { delay: ${hold * 1000 || 60} }); }`);
-    console.log(stay(s) ? "Pressed." : AWAY);
+    console.log((await stay(s)) ? "Pressed." : AWAY);
   },
   scroll([dir = "down"]) {
     const s = load();
@@ -238,11 +262,11 @@ const commands = {
     pw("run-code", `async page => { const h = page.viewportSize().height; await page.mouse.wheel(0, ${dir === "up" ? "-" : ""}h * 0.8); await page.waitForTimeout(300); }`);
     console.log("Scrolled. Use look.");
   },
-  back() {
+  async back() {
     const s = load();
     step(s, "Went back");
     pw("go-back");
-    console.log(stay(s) ? "Back. Use look." : AWAY);
+    console.log((await stay(s)) ? "Back. Use look." : AWAY);
   },
   wait([seconds = "2"]) {
     const s = load();
@@ -257,14 +281,13 @@ const commands = {
     step(s, text, { thought: true });
     console.log("Noted.");
   },
-  stuck([expected, happened, ref]) {
+  async stuck([expected, happened, ref]) {
     const s = load();
     if (!expected || !happened) throw new Stop('Both parts are needed: stuck "what I expected" "what happened"');
     if (s.visit.stuck.length >= MAX_STUCK) throw new Stop("Three is the most. Keep the ones that cost you the most, then finish.");
-    stay(s);
     const n = s.visit.stuck.length + 1;
     if (ref) pw("eval", "el => { el.scrollIntoView({ block: 'center' }); }", ref);
-    pw("screenshot", `--filename=${join(s.dir, `stuck-${n}.png`)}`);
+    await read(s, join(s.dir, `stuck-${n}.png`));
     step(s, `Got stuck: ${happened}`, { stuck: n });
     s.visit.stuck.push({ n, at: s.visit.steps.at(-1).at, page: where().url, expected, happened, fix: "" });
     save(s);

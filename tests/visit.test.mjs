@@ -146,6 +146,25 @@ test("a link that opens a new tab is followed, and one that leaves the site is n
   await must("done", "The calculator opened");
 });
 
+test("a page that won't let the visit come back ends it, and nothing else is read", async () => {
+  site.hits.length = 0;
+  const out = await must("start", `${site.base}/flip`);
+  const r = await ft("tap", refOf(out, "Our partners"));
+  assert.ok(!r.ok);
+  assert.match(r.out, /keeps sending/);
+  const next = await ft("look");
+  assert.ok(!next.ok && !next.out.includes("Split a bill"));
+  assert.ok(!(await ft("stuck", "a", "b")).ok, "no picture of the other site");
+  assert.match(await must("quit", "It sent me away"), /Gave up/);
+});
+
+test("a page that jumps away by itself is never read off the site", async () => {
+  const seen = [(await ft("start", `${site.base}/restless`)).out];
+  for (let i = 0; i < 4; i++) seen.push((await ft("look")).out);
+  for (const out of seen) assert.ok(!out.includes("Split a bill"), out);
+  await must("quit", "It kept jumping");
+});
+
 test("a link the server sends off the site brings the visit back", async () => {
   const out = await must("start", `${site.base}/bounce`);
   assert.match(await must("tap", refOf(out, "Our partners")), /leaves the site/);

@@ -21,7 +21,7 @@ function privateAddress(host) {
   return family > 0 && PRIVATE.check(h, family === 6 ? "ipv6" : "ipv4");
 }
 
-const isLocal = (host) => host === "localhost" || host === "127.0.0.1";
+const isLocal = (host) => /^(127\.0\.0\.1|(.+\.)?localhost)\.?$/i.test(host);
 const NETWORK = "That address is inside a private network.";
 
 /** Why this address may not be opened, or undefined. Never repeats the address. */
@@ -90,7 +90,8 @@ export function keyRefusal(key, focus) {
   if (!KEY.test(key)) return "Only single keys, such as ArrowLeft, Space or a letter.";
   const enter = key === "Enter" || key === "NumpadEnter";
   if (!enter && key !== "Space" && key !== " ") return undefined;
-  if (["a", "button", "summary"].includes(focus.tag) || /^(submit|image|button|reset)$/.test(focus.type ?? "")) {
+  const text = focus.tag === "textarea" || (focus.tag === "input" && !/^(submit|image|button|reset|checkbox|radio)$/.test(focus.type ?? ""));
+  if (!text && !["body", "html", "canvas"].includes(focus.tag)) {
     const why = tapRefusal(focus);
     if (why) return why;
   }

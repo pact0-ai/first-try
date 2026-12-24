@@ -92,6 +92,8 @@ test("a public link may not land on this computer or in a private network", () =
   assert.ok(landingRefusal("https://example.com/", "http://localhost:3000/"));
   assert.ok(landingRefusal("https://example.com/", "http://127.0.0.1:3000/"));
   assert.ok(landingRefusal("https://example.com/", "http://192.168.1.1/"));
+  for (const u of ["http://localhost./", "http://api.localhost:3000/", "http://LOCALHOST/"]) assert.ok(landingRefusal("https://example.com/", u), u);
+  assert.equal(linkRefusal("http://shop.localhost:3000/"), undefined, "a local build under its own name");
 });
 
 test("another port on this computer is another site", () => {
@@ -119,5 +121,7 @@ test("no key gets around what a tap may not do", () => {
   }
   assert.equal(keyRefusal("Space", { tag: "body", type: "", name: "Buy a boat and send it to sea", inForm: false }), undefined, "a game that listens to the page");
   assert.equal(keyRefusal("k", { tag: "body", type: "", name: "", inForm: false }), undefined);
+  for (const el of [{ tag: "div", role: "button" }, { tag: "li", role: "menuitem" }, { tag: "input", type: "checkbox" }]) assert.ok(keyRefusal("Enter", { type: "", inForm: false, ...el, name: "Pay now" }), el.role ?? el.type);
+  assert.equal(keyRefusal("Space", { tag: "input", type: "text", name: "Send to", inForm: false }), undefined, "a space in a text field");
   for (const key of ["BrowserBack", "Control+Enter", "F12", ""]) assert.ok(keyRefusal(key, { tag: "body", inForm: false }), key);
 });
