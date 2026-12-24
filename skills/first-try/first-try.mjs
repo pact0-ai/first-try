@@ -2,12 +2,14 @@
 // First Try: a first-time visit to one link, recorded.
 // Every command is one step. Nothing is uploaded.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { linkRefusal, landingRefusal, addressRefusal, sameSite, tapRefusal, typeRefusal, keyRefusal } from "./rules.mjs";
 import { buildReport } from "./report.mjs";
 import { onScreen } from "./screen.mjs";
@@ -16,7 +18,7 @@ const PLAYWRIGHT = "0.1.27";
 const HOME = process.env.FIRST_TRY_HOME ?? join(homedir(), "first-try");
 const CURRENT = join(HOME, ".current");
 const SESSION = `first-try-${createHash("sha256").update(HOME).digest("hex").slice(0, 8)}`;
-const ABANDONED_MS = 10 * 60_000;
+const ABANDONED_MS = Number(process.env.FIRST_TRY_ABANDONED_MS) || 10 * 60_000;
 const MAX_STUCK = 3;
 const DEFAULT_GOAL = "Work out what this is for. Then try to do the main thing it offers.";
 
@@ -224,10 +226,19 @@ const commands = {
     pw("video-show-actions", "--duration=700", "--title-style=display:none", "--point-style=width:22px;height:22px;border-radius:50%;background:rgba(226,61,40,.75)");
     const s = { dir, visit: { link, landed: landed.url, title: landed.title, goal, phone, startedAt: new Date().toISOString(), recordingFrom: Date.now(), steps: [], stuck: [], ending: null } };
     writeFileSync(CURRENT, dir);
+    spawn(process.execPath, [fileURLToPath(import.meta.url), "tidy", dir], { detached: true, stdio: "ignore" }).unref();
     pw("goto", link);
     step(s, `Opened ${host}`);
     console.log(`Recording. Goal: ${goal}\nSay your first impression with: think "..."\n`);
     await commands.look();
+  },
+  /** Runs beside a visit and closes the hidden browser if the visit is left alone. */
+  async tidy([dir]) {
+    for (;;) {
+      await sleep(Math.min(30_000, ABANDONED_MS / 2));
+      if (!existsSync(CURRENT) || readFileSync(CURRENT, "utf8") !== dir || load().visit.ending) return;
+      if (!running()) return void pw("close");
+    }
   },
   async look() {
     const s = load();

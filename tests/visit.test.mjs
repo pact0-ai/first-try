@@ -39,7 +39,7 @@ const lastVisit = () => {
 };
 
 before(async () => { site = await serve(); await must("setup"); });
-after(() => { site.server.close(); rmSync(home, { recursive: true, force: true }); });
+after(async () => { await ft("quit", "The tests are over"); site.server.close(); rmSync(home, { recursive: true, force: true }); });
 
 test("a visit that gets stuck leaves one file with the recording and the moment", async () => {
   const first = await must("start", `${site.base}/shop`, "--goal", "Order a cake");
@@ -211,6 +211,16 @@ test("a link the server sends off the site brings the visit back", async () => {
   assert.ok(!(await ft("key", "Space")).ok, "Space on a focused Pay button");
   await must("quit", "enough");
   assert.ok(!site.hits.includes("GET /bought"));
+});
+
+test("a visit that is abandoned closes its browser", async () => {
+  const own = mkdtempSync(join(tmpdir(), "first-try-left-"));
+  const env = { FIRST_TRY_HOME: own, FIRST_TRY_ABANDONED_MS: "3000" };
+  assert.ok((await ftWith(env, "start", `${site.base}/clean`)).ok);
+  assert.ok((await ftWith(env, "look")).ok, "open while it is used");
+  await new Promise((r) => setTimeout(r, 9000));
+  assert.ok(!(await ftWith(env, "look")).ok, "closed once it is left alone");
+  rmSync(own, { recursive: true, force: true });
 });
 
 test("without Chrome it says what to do", async () => {
