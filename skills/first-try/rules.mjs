@@ -68,7 +68,7 @@ const FINAL_ELSEWHERE =
   /(^|\s)(köp(a|er)?|beställ\w*|registrera|skicka|(jetzt )?kaufen|bestellen|anmelden|registrieren|senden|acheter|achetez|commander|s'inscrire|envoyer|envoyez|comprar|registrarse|enviar|suscribirse)(?![\p{L}])/iu;
 
 /** A frame, or a part the page keeps sealed: nobody can tell what is inside. */
-export const unreadable = (el) => ["iframe", "frame", "object", "embed"].includes(el.tag) || (el.tag.includes("-") && !el.name && !el.words);
+export const unreadable = (el) => ["iframe", "frame", "object", "embed"].includes(el.tag) || !!el.sealed;
 
 export function tapRefusal(el) {
   if (/^(mailto|tel|sms|javascript|data|file):/i.test(el.href ?? "")) return "That link opens another app. Say what you would expect it to do instead.";
@@ -83,7 +83,7 @@ export function typeRefusal(el) {
   const personal = "That field asks for something personal. This visit never fills those in.";
   if (["password", "email", "tel", "file"].includes(el.type)) return personal;
   if (/^(cc-|current-|new-|one-time|tel|email|street|postal|bday)/.test(el.autocomplete ?? "")) return personal;
-  if (/\b(card|cvc|cvv|iban|password|e-?mail|phone|address|social security|passport)\b/i.test(el.name ?? "")) return personal;
+  if (/\b(card|cvc|cvv|iban|password|e-?mail|phone|address|social security|passport)\b/i.test(`${el.name ?? ""} ${el.words ?? ""}`)) return personal;
   return undefined;
 }
 
@@ -95,7 +95,7 @@ export function keyRefusal(key, focus) {
   const enter = key === "Enter" || key === "NumpadEnter";
   if (!enter && key !== "Space" && key !== " ") return undefined;
   // A frame from another site hides what has the focus. Embedded games need Space.
-  if (focus.tag.includes("-") && unreadable(focus)) return "This visit can't see into that part of the page, so it won't press it.";
+  if (focus.sealed) return "This visit can't see into that part of the page, so it won't press it.";
   if (unreadable(focus)) return enter ? "Enter could send a form in that frame. This visit only looks." : undefined;
   const text = focus.tag === "textarea" || (focus.tag === "input" && !/^(submit|image|button|reset|checkbox|radio)$/.test(focus.type ?? ""));
   if (!text && !["body", "html", "canvas"].includes(focus.tag)) {

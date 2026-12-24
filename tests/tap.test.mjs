@@ -40,11 +40,18 @@ test("a button with a picture instead of words is judged by what the picture say
   await must("start", `${site.base}/pictures`);
   for (const spot of ["150,50", "150,150", "150,250"]) assert.match((await ft("tap", spot)).out, /buys/, spot);
   await must("quit", "Just looking");
+  await must("start", `${site.base}/nested`);
+  for (const spot of ["150,50", "150,150"]) assert.match((await ft("tap", spot)).out, /buys/, `${spot}, parts inside parts`);
+  await must("quit", "Just looking");
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
 test("a tap on the background is not judged by the words around it", async () => {
   await must("start", `${site.base}/store`);
   await must("tap", "20,700");
+  await must("quit", "Just looking");
+  await must("start", `${site.base}/app`);
+  await must("tap", "900,600");
+  assert.match((await ft("tap", "20,220")).out, /buys/, "the edge of a box that works as a button");
   await must("quit", "Just looking");
 });

@@ -78,20 +78,29 @@ function step(s, what, detail = {}) {
 }
 
 const DESCRIBE = `el => {
-  let own = el;
-  for (let n = el; n; n = n.parentElement || n.getRootNode().host) if (n.matches("a[href],button,input,select,textarea,summary,[role=button],[role=link]")) { own = n; break; }
-  // A button built from parts keeps its words outside itself, in a slot.
-  const said = (n) => [...n.querySelectorAll("slot")].flatMap((x) => x.assignedNodes({ flatten: true })).map((x) => x.textContent).join(" ");
-  const text = own.innerText || said(own);
-  const page = ["BODY", "HTML"].includes(own.tagName);
+  let own = el, control = false;
+  for (let n = el; n; n = n.parentElement || n.getRootNode().host) if (n.matches("a[href],button,input,select,textarea,summary,[role=button],[role=link]")) { own = n; control = true; break; }
+  // Every word a person or a screen reader gets, through slots and parts inside parts.
+  const said = (n) => {
+    if (n.nodeType === 3) return n.data;
+    if (n.nodeType !== 1 || ["SCRIPT", "STYLE"].includes(n.tagName)) return "";
+    const inside = n.tagName === "SLOT" && n.assignedNodes().length ? n.assignedNodes() : (n.shadowRoot || n).childNodes;
+    return [...["aria-label", "alt", "title", "placeholder"].map((a) => n.getAttribute(a)), ["INPUT", "BUTTON"].includes(n.tagName) && n.value, ...[...inside].map(said)].filter(Boolean).join(" ");
+  };
+  const labels = [...(own.labels || []), ...(own.getAttribute("aria-labelledby") || "").split(" ").filter(Boolean).map((id) => own.getRootNode().getElementById?.(id)).filter(Boolean)];
+  const text = own.innerText || said(own).replace(/\\s+/g, " ").trim();
+  const words = [own, ...labels].map(said).join(" ").replace(/\\s+/g, " ").trim();
+  // A big box with a lot of text in it is the background, not a button.
+  const back = ["BODY", "HTML"].includes(own.tagName) || (!control && words.length > 80);
   const doc = own.ownerDocument;
   const form = own.form || own.closest("form");
   const fields = form ? [...form.elements].filter(f => f.name !== undefined && !["hidden","submit","button","reset"].includes(f.type) && f.tagName !== "BUTTON" && f.tagName !== "FIELDSET") : [];
   return {
     tag: own.tagName.toLowerCase(),
     type: (own.getAttribute("type") || (own.tagName === "BUTTON" && form ? "submit" : own.type) || "").toLowerCase(),
-    name: page ? "" : (own.getAttribute("aria-label") || own.labels?.[0]?.innerText || text || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
-    words: page ? "" : [own.getAttribute("aria-label"), own.labels?.[0]?.innerText, own.innerText, said(own), ["INPUT", "BUTTON"].includes(own.tagName) && own.value, own.placeholder, own.getAttribute("name"), own.title, own.alt, ...(own.getAttribute("aria-labelledby") || "").split(/\\s+/).map((id) => id && doc.getElementById(id)?.textContent), ...[...own.querySelectorAll("[alt],[aria-label],[title],title")].flatMap((n) => [n.getAttribute("alt"), n.getAttribute("aria-label"), n.getAttribute("title"), n.tagName === "title" && n.textContent])].filter(Boolean).join(" ").trim(),
+    name: back ? "" : (own.getAttribute("aria-label") || own.labels?.[0]?.innerText || text || own.value || own.placeholder || own.getAttribute("name") || "").trim().slice(0, 120),
+    words: back ? "" : words,
+    sealed: own.tagName.includes("-") && !words,
     href: own.getAttribute("href") ? own.href : "",
     goes: !!own.getAttribute("href") && own.getAttribute("role") !== "button" && (own.href.split("#")[0] !== doc.location.href.split("#")[0] || (own.hash.length > 1 && !!doc.getElementById(own.hash.slice(1)))),
     role: own.getAttribute("role") || "",
