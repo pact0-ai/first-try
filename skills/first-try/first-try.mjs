@@ -119,7 +119,6 @@ const where = () => {
   const [url, title, w, h, y, full] = JSON.parse(pw("eval", "() => [location.href, document.title, innerWidth, innerHeight, Math.round(scrollY), document.documentElement.scrollHeight]"));
   return { url, title, w, h, below: Math.max(0, full - y - h) };
 };
-};
 
 const AWAY = "That leaves the site, so you are back where you were. This is not a problem with the page.";
 
