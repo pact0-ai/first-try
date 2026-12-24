@@ -65,10 +65,12 @@ test("personal fields are never filled in", () => {
 });
 
 test("a form that only asks you to choose may go on, in a build on this computer", () => {
-  const next = { ...button, type: "submit", name: "Next", inForm: true, choiceForm: true };
+  const next = { ...button, type: "submit", name: "Next", inForm: true, choiceForm: true, at: "http://localhost:3000/cakes", sendsTo: "http://localhost:3000/size" };
   assert.equal(tapRefusal(next, "http://localhost:3000/cakes"), undefined);
   assert.ok(tapRefusal(next, "https://example.com/cakes"), "not on a public site");
   assert.ok(tapRefusal(next), "not when nobody says where it is");
+  assert.ok(tapRefusal({ ...next, at: "https://example.com/form" }, "http://localhost:3000/cakes"), "not if the form is someone else's, shown inside the page");
+  assert.ok(tapRefusal({ ...next, sendsTo: "https://example.com/size" }, "http://localhost:3000/cakes"), "not if it sends the choice elsewhere");
   assert.ok(tapRefusal({ ...next, choiceForm: false }, "http://localhost:3000/cakes"), "not if it asks for more than a choice");
   assert.ok(tapRefusal({ ...next, name: "Place order" }, "http://localhost:3000/cakes"), "not if it buys something");
 });

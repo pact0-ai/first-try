@@ -62,13 +62,13 @@ function pw(...args) {
 }
 
 const load = () => {
-  if (!existsSync(CURRENT)) throw new Stop("No visit is running. Begin with: start <link>");
-  const dir = readFileSync(CURRENT, "utf8");
+  const dir = existsSync(CURRENT) && readFileSync(CURRENT, "utf8");
+  if (!dir || !existsSync(join(dir, "visit.json"))) throw new Stop("No visit is running. Begin with: start <link>");
   return { dir, visit: JSON.parse(readFileSync(join(dir, "visit.json"), "utf8")) };
 };
 const running = () => {
-  if (!existsSync(CURRENT)) return false;
-  const { visit } = load();
+  let visit;
+  try { ({ visit } = load()); } catch { return false; }
   return !visit.ending && Date.now() - visit.recordingFrom - 1000 * (visit.steps.at(-1)?.at ?? 0) < ABANDONED_MS;
 };
 const save = ({ dir, visit }) => writeFileSync(join(dir, "visit.json"), JSON.stringify(visit, null, 2));
@@ -237,10 +237,11 @@ const commands = {
     pw("video-start", join(dir, "visit.webm"), "--cursor", "--fps=10", ...(phone ? [] : ["--size=960x600"]));
     pw("video-show-actions", "--duration=700", "--title-style=display:none", "--point-style=width:22px;height:22px;border-radius:50%;background:rgba(226,61,40,.75)");
     const s = { dir, visit: { link, landed: landed.url, title: landed.title, goal, phone, startedAt: new Date().toISOString(), recordingFrom: Date.now(), steps: [], stuck: [], ending: null } };
+    // Saved before the page opens: if it fails now, the visit can still be left and its browser closed.
+    step(s, `Opened ${host}`);
     writeFileSync(CURRENT, dir);
     spawn(process.execPath, [fileURLToPath(import.meta.url), "tidy", dir], { detached: true, stdio: "ignore" }).unref();
     pw("goto", link);
-    step(s, `Opened ${host}`);
     console.log(`Recording. Goal: ${goal}\nSay your first impression with: think "..."\n`);
     await commands.look();
   },
@@ -248,8 +249,10 @@ const commands = {
   async tidy([dir]) {
     for (;;) {
       await sleep(Math.min(30_000, ABANDONED_MS / 2));
-      if (!existsSync(CURRENT) || readFileSync(CURRENT, "utf8") !== dir || load().visit.ending) return;
-      if (!running()) return void pw("close");
+      if (!existsSync(CURRENT) || readFileSync(CURRENT, "utf8") !== dir) return;
+      if (running()) continue;
+      const over = existsSync(join(dir, "visit.json")) && load().visit.ending;
+      return over ? undefined : void pw("close");
     }
   },
   async look() {

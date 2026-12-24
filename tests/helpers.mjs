@@ -39,4 +39,4 @@ export const lastVisit = () => {
 };
 
 before(async () => { site = await serve(); await must("setup"); });
-after(async () => { await ft("quit", "The tests are over"); site.server.close(); rmSync(home, { recursive: true, force: true }); });
+after(async () => { await ft("quit", "The tests are over"); site.server.close(); site.server.closeAllConnections(); rmSync(home, { recursive: true, force: true }); });

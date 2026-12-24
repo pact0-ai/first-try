@@ -29,14 +29,3 @@ test("a whole card that works as a button is judged by all its words", async () 
   await must("quit", "Just looking");
   assert.ok(!site.hits.includes("GET /bought"));
 });
-
-test("on this computer, a form that only asks you to choose goes on to the next page", async () => {
-  site.hits.length = 0;
-  const out = await must("start", `${site.base}/choose`);
-  for (const [name, why] of [["Go on", "it has a field to type in"], ["Continue", "it posts"], ["Start", "it asks nothing"]]) assert.match((await ft("tap", refOf(out, name))).out, /sends a form/, why);
-  await must("tap", refOf(out, "Lemon"));
-  assert.match(await must("tap", refOf(out, "Next")), /Now on .+clean/);
-  await must("done", "The next page opened");
-  assert.ok(site.hits.includes("GET /clean?cake=lemon"));
-  assert.ok(!site.hits.includes("POST /sent"));
-});

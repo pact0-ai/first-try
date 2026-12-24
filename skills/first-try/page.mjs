@@ -56,6 +56,8 @@ export const describe = (el) => {
     autocomplete: own.getAttribute("autocomplete") || "",
     inForm: !!form,
     choiceForm: fields.length > 0 && fields.every((f) => /^(radio|checkbox|select-one|select-multiple)$/.test(f.type)) && /^get$/i.test(own.getAttribute("formmethod") || form.getAttribute("method") || "get"),
+    at: page.URL,
+    sendsTo: (form && URL.parse(own.getAttribute("formaction") || form.getAttribute("action") || page.URL, page.baseURI)?.href) || "",
     searchForm: !!form && (form.getAttribute("role") === "search" || (fields.length > 0 && fields.every((f) => f.type === "search" || /^(q|query|search|s)$/i.test(f.name)))),
   };
 };
