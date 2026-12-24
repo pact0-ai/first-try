@@ -1,0 +1,8 @@
+{
+  "name": "first-try",
+  "version": "0.1.0",
+  "description": "Watch an AI try a website, web app, game or docs page for the first time. You get a recording, the places it got stuck and a fix for each.",
+  "author": { "name": "pact0" },
+  "homepage": "https://github.com/pact0-ai/first-try",
+  "license": "Apache-2.0"
+}

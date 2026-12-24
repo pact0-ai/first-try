@@ -1,0 +1,35 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const read = (file) => readFileSync(root + file, "utf8");
+
+// What ClawHub uploads: every file in the repo, minus the folders in .clawhubignore.
+const skipped = existsSync(root + ".clawhubignore") ? read(".clawhubignore").split("\n").filter(Boolean) : [];
+const uploaded = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" })
+  .split("\n")
+  .filter((file) => file && !skipped.some((folder) => file.startsWith(folder)));
+
+test("AI apps can install the repo as a plugin, under the skill's name and the current version", () => {
+  const plugin = JSON.parse(read(".claude-plugin/plugin.json"));
+  assert.equal(plugin.name, /^name: (.+)$/m.exec(read("skills/first-try/SKILL.md"))[1]);
+  assert.equal(plugin.version, JSON.parse(read("package.json")).version);
+  assert.ok(plugin.description);
+});
+
+test("the plugin holds the whole skill and fits ClawHub's 4 MB upload", () => {
+  const skill = execFileSync("git", ["ls-files", "skills"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+  assert.ok(skill.length > 0);
+  for (const file of skill) assert.ok(uploaded.includes(file), `${file} is left out`);
+  const bytes = uploaded.reduce((sum, file) => sum + statSync(root + file).size, 0);
+  assert.ok(bytes < 4_000_000, `${bytes} bytes`);
+});
+
+test("README links still work where only the uploaded files exist", () => {
+  const links = [...read("README.md").matchAll(/\]\(([^)]+)\)/g)].map((match) => match[1]);
+  assert.ok(links.length > 0);
+  for (const link of links) assert.ok(link.startsWith("https://") || uploaded.includes(link), link);
+});

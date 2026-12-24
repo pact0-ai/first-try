@@ -2,11 +2,11 @@
 
 **Watch an AI try to use what you built.** Send a link. See where it gets stuck. Fix it.
 
-![An AI looks for a way to connect ChatGPT on pact0.com and gets stuck three times](media/visit.gif)
+![An AI looks for a way to connect ChatGPT on pact0.com and gets stuck three times](https://raw.githubusercontent.com/pact0-ai/first-try/main/media/visit.gif)
 
 This is a real visit to our own site, [pact0.com](https://pact0.com). The visitor
 wanted to connect ChatGPT. It hit a dead end after 17 seconds, and we hadn't
-noticed. ([Full recording](media/visit.webm), 55 seconds.)
+noticed. ([Full recording](https://github.com/pact0-ai/first-try/blob/main/media/visit.webm), 55 seconds.)
 
 ## What you get
 

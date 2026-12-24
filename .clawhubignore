@@ -1,0 +1,3 @@
+media/
+tests/
+.playwright-cli/
