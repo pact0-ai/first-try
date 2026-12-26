@@ -21,7 +21,7 @@ or on localhost.
 
 ## Use it
 
-Paste this into Claude Code:
+Paste this into Claude Code or Codex:
 
 ```
 Install the skill from https://github.com/pact0-ai/first-try and use it on <your link>.
@@ -33,7 +33,8 @@ Or install it yourself with `npx skills add pact0-ai/first-try`, then ask:
 
 You need Node 20 or newer and Google Chrome. The first run asks before it
 downloads [Playwright](https://playwright.dev), the browser driver, and its video
-recorder (about 22 MB).
+recorder (about 22 MB). Codex also asks to run it outside its sandbox, because a
+browser can't open inside one.
 
 ## Why not just ask your AI?
 
@@ -68,7 +69,8 @@ isn't guaranteed. First Try is made by pact0, and it works without it.
 
 ## Good to know
 
-Tested on macOS with Claude Code and OpenClaw. Linux, Windows and other AI apps are untested.
+Tested on macOS with Claude Code, Codex and OpenClaw. Linux, Windows and other AI
+apps are untested.
 If you try one, [tell us how it went](https://github.com/pact0-ai/first-try/issues).
 
 `npm test` runs the checks: planted faults, a page with none, a form that tries

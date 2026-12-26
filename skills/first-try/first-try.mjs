@@ -397,15 +397,22 @@ function finish(gotThere, [why]) {
   console.log(`${gotThere ? "Got there." : held ? "Stopped at the point where this tool never goes further." : "Gave up."} ${s.visit.stuck.length} stuck moment(s).\nReport: ${buildReport(s.dir, s.visit)}`);
 }
 
+const OUTSIDE = `Run this and every later command outside the sandbox. Ask the person once, for all commands that begin with: node ${fileURLToPath(import.meta.url)}`;
+// Codex takes this marker away when the person lets a command run outside. Its network marker stays, so that one says nothing.
+const SANDBOXED = process.env.CODEX_SANDBOX && `Codex is running this in its sandbox, where a browser can't open. ${OUTSIDE}`;
+
 const [name, ...args] = process.argv.slice(2);
 if (!name || !Object.hasOwn(commands, name)) {
+  if (SANDBOXED) console.log(`${SANDBOXED}\n`);
   console.log(`${ready() ? "Ready to use." : "Not set up yet. Ask first, then run: setup"}\n\n${HELP}`);
   process.exit(name && !["help", "--help", "-h"].includes(name) ? 2 : 0);
 }
 try {
+  if (SANDBOXED) throw new Stop(SANDBOXED);
   await commands[name](args);
 } catch (e) {
-  if (!(e instanceof Stop)) throw e;
-  console.error(e.message);
+  const blocked = ["EPERM", "EACCES"].includes(e.code);
+  if (!blocked && !(e instanceof Stop)) throw e;
+  console.error(blocked ? `May not use ${e.path}. If your app runs commands in a sandbox, a browser can't open there. ${OUTSIDE}` : e.message);
   process.exit(1);
 }
