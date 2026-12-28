@@ -11,7 +11,9 @@ Run it as `node <path to first-try.mjs> <command>`, one command at a time.
    what is on screen. Scroll to see more, or leave if you wouldn't bother. Use
    `tap`, `type`, `key`, `scroll`, `back` and `wait`. For a game, or a page
    that is mostly pictures, open the picture that `look` names, and tap a spot
-   in it with `tap 640,400`. Say what you think when something surprises you.
+   in it with `tap 640,400`. If the browser opens a box, such as one asking
+   for a name, answer it with `box ok "text"`, `box ok` or `box cancel`. Say
+   what you think when something surprises you.
 4. When something doesn't do what you expected, or you don't know what to do
    next, mark it at that moment, before you move on:
    `stuck "what I expected" "what happened" <ref>`
