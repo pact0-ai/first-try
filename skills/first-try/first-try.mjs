@@ -135,9 +135,14 @@ const go = (url) => {
     if (e.kind === "beforeunload") pw("dialog-accept");
   }
 };
-const describe = (ref) => {
+// The driver reads anything that begins with a dash as one of its own options, so such words were lost and the visit
+// still said "Typed." A ref has to look like one, and typed words go after "--", where the driver takes them as they are.
+const known = (ref) => {
   if (!/^(f\d+)?e\d+$/.test(ref)) throw new Stop("Use a ref from look, such as f1e12.");
-  const el = ask("eval", String(inPage.describe), ref);
+  return ref;
+};
+const describe = (ref) => {
+  const el = ask("eval", String(inPage.describe), known(ref));
   if (["body", "html"].includes(el.tag)) throw new Stop("That is the whole page. Pick something on it, or a spot such as 640,400.");
   return el;
 };
@@ -346,7 +351,7 @@ const commands = {
     const why = typeRefusal(el);
     if (why) refuse(s, why, `did not fill in ${quote(el.name)}`);
     step(s, `Typed “${String(text).slice(0, 80)}” into ${quote(el.name)}`);
-    pw("fill", ref, String(text));
+    pw("fill", "--", ref, String(text));
     console.log("Typed.");
   },
   async key([key = "", seconds]) {
@@ -384,7 +389,7 @@ const commands = {
     if (why) refuse(s, why, `did not answer the box ${quote(box.says)}`);
     delete s.visit.box;
     step(s, typed ? `Typed “${String(text).slice(0, 80)}” into the box` : answer === "ok" ? "Pressed OK in the box" : "Cancelled the box");
-    pw(answer === "ok" ? "dialog-accept" : "dialog-dismiss", ...(typed ? [String(text)] : []));
+    pw(answer === "ok" ? "dialog-accept" : "dialog-dismiss", ...(typed ? ["--", String(text)] : []));
     console.log((await stay(s)) ? "Answered. Use look to see what changed." : AWAY);
   },
   wait([seconds = "2"]) {
@@ -405,7 +410,7 @@ const commands = {
     if (!expected || !happened) throw new Stop('Both parts are needed: stuck "what I expected" "what happened"');
     if (s.visit.stuck.length >= MAX_STUCK) throw new Stop("Three is the most. Keep the ones that cost you the most, then finish.");
     const n = s.visit.stuck.length + 1;
-    if (ref) pw("eval", "el => { el.scrollIntoView({ block: 'center' }); }", ref);
+    if (ref) pw("eval", "el => { el.scrollIntoView({ block: 'center' }); }", known(ref));
     await read(s, join(s.dir, `stuck-${n}.png`));
     step(s, `Got stuck: ${happened}`, { stuck: n });
     s.visit.stuck.push({ n, at: s.visit.steps.at(-1).at, page: where().url, expected, happened, fix: "" });

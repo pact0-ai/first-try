@@ -73,6 +73,10 @@ Tested on macOS with Claude Code, Codex and OpenClaw. Linux, Windows and other A
 apps are untested.
 If you try one, [tell us how it went](https://github.com/pact0-ai/first-try/issues).
 
+Installed it before 29 December 2026? Install it again. Version 0.1.1 closes two
+gaps: Claude Code could run other commands without asking, and on Windows a
+made-up address could start a program.
+
 `npm test` runs the checks: planted faults, a page with none, a form that tries
 to send itself, and links that must be refused.
 
