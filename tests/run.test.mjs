@@ -1,7 +1,7 @@
 // Real visits in a real browser, against the local test pages.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ft, ftWith, must, site } from "./helpers.mjs";
@@ -51,6 +51,23 @@ test("without Chrome it says what to do", async () => {
   const r = await ftWith({ PLAYWRIGHT_MCP_EXECUTABLE_PATH: "/nonexistent/chrome" }, "start", `${site.base}/clean`);
   assert.ok(!r.ok);
   assert.match(r.out, /needs Google Chrome/);
+});
+
+// On a Mac, the system now and then refuses a Chrome that starts just as another one does.
+test("a Chrome that closes as it starts is started once more", { skip: process.platform !== "darwin" }, async () => {
+  const own = mkdtempSync(join(tmpdir(), "first-try-twice-"));
+  const env = { FIRST_TRY_HOME: join(own, "visits"), PLAYWRIGHT_MCP_EXECUTABLE_PATH: join(own, "chrome") };
+  const closes = (times) => {
+    rmSync(join(own, "starts"), { force: true });
+    writeFileSync(join(own, "chrome"), `#!/bin/sh\necho >> "${own}/starts"\n[ $(wc -l < "${own}/starts") -le ${times} ] && exit 1\nexec "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "$@"\n`, { mode: 0o755 });
+    return ftWith(env, "start", `${site.base}/clean`);
+  };
+  assert.match((await closes(1)).out, /^Recording\./);
+  assert.ok((await ftWith(env, "quit", "enough")).ok);
+  const twice = await closes(2);
+  assert.ok(!twice.ok);
+  assert.equal(twice.out.trim(), "Chrome closed as it was starting, twice. Wait a minute, then start again.");
+  rmSync(own, { recursive: true, force: true });
 });
 
 test("private links are refused before any browser opens", async () => {

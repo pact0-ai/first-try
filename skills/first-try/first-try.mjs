@@ -76,6 +76,13 @@ function pw(...args) {
   }
 }
 
+/** On a Mac, the system now and then refuses a Chrome that starts just as another one does. The next start works. */
+const openBrowser = (...args) => {
+  const closed = /browser has been closed/;
+  try { return pw("open", ...args); } catch (e) { if (!closed.test(e.message)) throw e; }
+  try { return pw("open", ...args); } catch (e) { throw closed.test(e.message) ? new Stop("Chrome closed as it was starting, twice. Wait a minute, then start again.") : e; }
+};
+
 const load = () => {
   const dir = existsSync(CURRENT) && readFileSync(CURRENT, "utf8");
   if (!dir || !existsSync(join(dir, "visit.json"))) throw new Stop("No visit is running. Begin with: start <link>");
@@ -281,7 +288,7 @@ const commands = {
     const dir = join(HOME, folderName(link, new Date()));
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    pw("open", ...(phone ? ["--mobile"] : []));
+    openBrowser(...(phone ? ["--mobile"] : []));
     if (!phone) pw("resize", "1280", "800");
     // A site may send its visitors on, for example to www. That address counts as the site.
     pw("goto", link);
