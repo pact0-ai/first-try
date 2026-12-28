@@ -45,7 +45,12 @@ const HELP = `first-try, a first-time visit to one link, recorded
 class Stop extends Error {}
 /** A box the browser itself draws over the page. The page waits until it is answered. */
 class Box extends Error {
-  constructor(kind, says) { super(says); Object.assign(this, { kind, says: says.replace(/\s+/g, " ").trim().slice(0, 300) }); }
+  constructor(kind, message) {
+    const words = kind === "beforeunload" ? "Leave site? Changes you made may not be saved." : message.replace(/\s+/g, " ").trim();
+    super(words);
+    // The rules judge all of it. Only what is shown is cut.
+    Object.assign(this, { kind, words, says: words.length > 300 ? `${words.slice(0, 300)}…` : words });
+  }
 }
 
 const ROOT = join(process.env.FIRST_TRY_CACHE || join(homedir(), ".cache", "first-try"), PLAYWRIGHT);
@@ -114,19 +119,25 @@ const POINT = `const point = async ([x, y], again) => {
   }
   return null;
 };`;
-/** What the page answers, or undefined if a box opened before it could. */
-const run = (body) => {
-  const said = pw("run-code", `async page => { ${body} }`);
-  return said ? JSON.parse(said) : undefined;
+/** What the page answers. If a box opened before it could, nothing comes back, and asking again names the box. */
+const ask = (...args) => {
+  const said = pw(...args);
+  if (!said) pw("eval", "() => 1");
+  if (!said) throw new Stop("The page didn't answer. Use look.");
+  return JSON.parse(said);
 };
-/** The box that is open now, or undefined. */
-const openBox = () => {
-  try { pw("eval", "() => 1"); } catch (e) { if (e instanceof Box) return e; throw e; }
-  return undefined;
+const run = (body) => ask("run-code", `async page => { ${body} }`);
+/** Goes to an address. A page that asks whether you really want to leave is told yes. */
+const go = (url) => {
+  pw("goto", url);
+  try { pw("eval", "() => 1"); } catch (e) {
+    if (!(e instanceof Box)) throw e;
+    if (e.kind === "beforeunload") pw("dialog-accept");
+  }
 };
 const describe = (ref) => {
   if (!/^(f\d+)?e\d+$/.test(ref)) throw new Stop("Use a ref from look, such as f1e12.");
-  const el = JSON.parse(pw("eval", String(inPage.describe), ref));
+  const el = ask("eval", String(inPage.describe), ref);
   if (["body", "html"].includes(el.tag)) throw new Stop("That is the whole page. Pick something on it, or a spot such as 640,400.");
   return el;
 };
@@ -165,14 +176,14 @@ const guard = (host) => `async page => {
 }`;
 
 const where = () => {
-  const [url, title, w, h, y, full] = JSON.parse(pw("eval", "() => [location.href, document.title, innerWidth, innerHeight, Math.round(scrollY), document.documentElement.scrollHeight]"));
+  const [url, title, w, h, y, full] = ask("eval", "() => [location.href, document.title, innerWidth, innerHeight, Math.round(scrollY), document.documentElement.scrollHeight]");
   return { url, title, w, h, below: Math.max(0, full - y - h) };
 };
 
-/** Where a link leads, before the recording begins. A box that opens with the page is put away: the visitor meets it in the recording. */
-const landing = () => {
+/** Before the recording begins, boxes are put away: the visitor meets them in the recording. */
+const unmet = (act) => {
   for (let i = 0; i < 5; i++) {
-    try { return where(); } catch (e) { if (!(e instanceof Box)) throw e; pw("dialog-dismiss"); }
+    try { return act(); } catch (e) { if (!(e instanceof Box)) throw e; pw("dialog-dismiss"); }
   }
   pw("close");
   throw new Stop("This page keeps opening boxes, so it can't be visited.");
@@ -182,14 +193,26 @@ const AWAY = "That leaves the site, so you are back where you were. This is not 
 
 const inside = async (host) => addressRefusal(host, (await lookup(host.replace(/^\[|\]$/g, ""), { all: true }).catch(() => [])).map((a) => a.address));
 
-/** The page now, or undefined if the visit has no business being there. */
+/** Whether the visit has any business being at this address. */
+const ours = async (s, url) => /^https?:/.test(url) && sameSite(s.visit.landed, url) && !(await inside(new URL(url).hostname));
+
+/** Where a box is open. Only the list of tabs still answers then, and it leaves the title empty. */
+const boxAt = () => pw("tab-list").match(/^- \d+: \(current\) \[\]\((.*)\)$/m)?.[1] ?? "";
+
+/** The page now, or undefined if the visit has no business being there. A box is met on the site only. Any other is put away unread. */
 async function here(s) {
-  const place = where();
-  return /^https?:/.test(place.url) && sameSite(s.visit.landed, place.url) && !(await inside(new URL(place.url).hostname)) ? place : undefined;
+  try {
+    const place = where();
+    return (await ours(s, place.url)) ? place : undefined;
+  } catch (e) {
+    if (!(e instanceof Box) || (await ours(s, boxAt()))) throw e;
+    pw("dialog-dismiss");
+    return undefined;
+  }
 }
 
 function leave() {
-  pw("goto", "about:blank");
+  go("about:blank");
   throw new Stop("This page keeps sending visitors to another site, so there is nothing left to look at. Finish with quit.");
 }
 
@@ -202,7 +225,7 @@ async function stay(s) {
     return place.url;
   }
   step(s, "That led off the site, so the visit stayed here");
-  pw("goto", s.visit.last ?? s.visit.landed);
+  go(s.visit.last ?? s.visit.landed);
   if (!(await here(s))) leave();
   return undefined;
 }
@@ -257,11 +280,11 @@ const commands = {
     if (!phone) pw("resize", "1280", "800");
     // A site may send its visitors on, for example to www. That address counts as the site.
     pw("goto", link);
-    const landed = landing();
+    const landed = unmet(where);
     const moved = landingRefusal(link, landed.url) ?? (await inside(new URL(landed.url).hostname));
     if (moved) { pw("close"); throw new Stop(moved); }
-    pw("run-code", guard(new URL(landed.url).hostname));
-    pw("goto", "about:blank");
+    go("about:blank");
+    unmet(() => pw("run-code", guard(new URL(landed.url).hostname)));
     pw("video-start", join(dir, "visit.webm"), "--cursor", "--fps=10", ...(phone ? [] : ["--size=960x600"]));
     pw("video-show-actions", "--duration=700", "--title-style=display:none", "--point-style=width:22px;height:22px;border-radius:50%;background:rgba(226,61,40,.75)");
     const s = { dir, visit: { link, landed: landed.url, title: landed.title, goal, phone, startedAt: new Date().toISOString(), recordingFrom: Date.now(), steps: [], stuck: [], ending: null } };
@@ -296,10 +319,9 @@ const commands = {
     if (!before) return console.log(AWAY);
     const spot = String(ref).match(/^(\d+),(\d+)$/);
     const el = spot ? null : describe(ref);
-    let [at, hit, mine] = (spot
+    let [at, hit, mine] = spot
       ? run(`${POINT} const at = [${spot[1]}, ${spot[2]}]; return [at, await point(at), true];`)
-      : run(`${POINT} ${MIDDLE} const el = page.locator("aria-ref=${ref}"), at = await middle(el); return at ? [at, await point(at), await el.evaluate(${inPage.partOf})] : [];`)
-    ) ?? [];
+      : run(`${POINT} ${MIDDLE} const el = page.locator("aria-ref=${ref}"), at = await middle(el); return at ? [at, await point(at), await el.evaluate(${inPage.partOf})] : [];`);
     for (let tries = 0, pressed = false; !pressed; tries++) {
       if (!hit) throw new Stop("Nothing answers there. Scroll to it, or pick another spot such as 640,400.");
       if (tries === 3) throw new Stop("What is there keeps changing, so nothing was tapped. Use look.");
@@ -308,8 +330,8 @@ const commands = {
       if (why) refuse(s, why, `did not tap ${quote((el ?? hit).name)}`);
       if (!mine) throw new Stop("Something else is on top of that. Use look, and tap a spot in the picture instead, such as 640,400.");
       // The same spot is asked again right before the press. If something else is there now, that is judged first.
-      // No answer means that the press opened a box, and the page waits for it.
-      [pressed, hit] = run(`${POINT} const now = await point(${JSON.stringify(at)}, true); if (JSON.stringify(now) !== ${JSON.stringify(JSON.stringify(hit))}) return [false, now]; await page.mouse.down(); await page.mouse.up(); return [true, now];`) ?? [true];
+      const said = pw("run-code", `async page => { ${POINT} const now = await point(${JSON.stringify(at)}, true); if (JSON.stringify(now) !== ${JSON.stringify(JSON.stringify(hit))}) return [false, now]; await page.mouse.down(); await page.mouse.up(); return [true, now]; }`);
+      [pressed, hit] = said ? JSON.parse(said) : [true]; // nothing comes back when the press opened a box
     }
     step(s, spot ? `Tapped the picture at ${ref}` : `Tapped ${quote(el.name)}`);
     const after = await stay(s);
@@ -330,7 +352,7 @@ const commands = {
   async key([key = "", seconds]) {
     const s = load();
     if (!(await stay(s))) return console.log(AWAY);
-    const focus = JSON.parse(pw("run-code", FOCUS)) ?? { tag: "iframe" };
+    const focus = ask("run-code", FOCUS) ?? { tag: "iframe" };
     const why = keyRefusal(key, focus);
     if (why) refuse(s, why, `did not press ${key}`);
     const hold = Math.min(5, Math.max(0, Number(seconds) || 0));
@@ -352,12 +374,12 @@ const commands = {
   },
   async box([answer, text]) {
     const s = load();
-    const box = openBox();
+    const box = await boxOn(s);
     if (!box) throw new Stop("No box is open. Use look.");
     if (!["ok", "cancel"].includes(answer)) throw new Stop(answerWith(box));
     const typed = answer === "ok" && box.kind === "prompt";
     if (typed && text === undefined) throw new Stop(answerWith(box));
-    const it = { name: box.says };
+    const it = { name: box.words };
     const why = answer === "ok" && box.kind !== "alert" && ((typed && typeRefusal(it)) || tapRefusal(it));
     if (why) refuse(s, why, `did not answer the box ${quote(box.says)}`);
     delete s.visit.box;
@@ -426,16 +448,24 @@ const commands = {
 
 const answerWith = (box) => `Answer it with: ${box.kind === "prompt" ? 'box ok "text", or box cancel' : box.kind === "alert" ? "box ok" : "box ok, or box cancel"}`;
 
+/** The site's own box that is open now, or undefined. */
+async function boxOn(s) {
+  try { if (!(await stay(s))) console.log(AWAY); } catch (e) { if (e instanceof Box) return e; throw e; }
+  return undefined;
+}
+
 /** Says what the box says, and writes it down once: the recording can't show it. */
-function meet(box) {
-  const s = running() ? load() : undefined;
-  const known = s?.visit.box === box.says;
-  if (s && !known) {
+async function meet() {
+  const s = load();
+  const box = await boxOn(s);
+  if (!box) return console.log("Use look.");
+  const known = s.visit.box === box.says;
+  if (!known) {
     s.visit.box = box.says;
     step(s, `The browser opened a box: “${box.says}”`);
   }
   console.log(`A box is open over the page${known ? " and waits for an answer" : ""}: “${box.says}”\n${answerWith(box)}`);
-  return known ? 1 : 0;
+  if (known) process.exitCode = 1;
 }
 
 async function finish(gotThere, [why]) {
@@ -465,9 +495,8 @@ if (!name || !Object.hasOwn(commands, name)) {
 }
 try {
   if (SANDBOXED) throw new Stop(SANDBOXED);
-  await commands[name](args);
+  try { await commands[name](args); } catch (e) { if (!(e instanceof Box)) throw e; await meet(); }
 } catch (e) {
-  if (e instanceof Box) process.exit(meet(e));
   const blocked = ["EPERM", "EACCES"].includes(e.code);
   if (!blocked && !(e instanceof Stop)) throw e;
   console.error(blocked ? `May not use ${e.path}. If your app runs commands in a sandbox, a browser can't open there. ${OUTSIDE}` : e.message);

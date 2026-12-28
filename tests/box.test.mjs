@@ -66,3 +66,47 @@ test("a page that greets with a box can be visited, and a visit can be left whil
   await must("start", `${site.base}/clean`);
   await must("quit", "Just looking");
 });
+
+test("a long box is judged to its last word", async () => {
+  site.hits.length = 0;
+  const out = await must("start", `${site.base}/fineprint`);
+  assert.match(await must("tap", refOf(out, "Bigger board")), /teams of every size/);
+  assert.match((await ft("box", "ok")).out, /buys/);
+  await must("box", "cancel");
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+});
+
+test("a box on another site is put away unread, and the visit goes back", async () => {
+  site.hits.length = 0;
+  const out = await must("start", `${site.base}/fineprint`);
+  const after = await must("tap", refOf(out, "A word from our partner"));
+  assert.ok(site.hits.includes("GET /pushy"), "the other site was reached");
+  assert.match(after, /leaves the site/);
+  assert.doesNotMatch(after, /Partner deal/);
+  assert.match((await ft("box", "ok")).out, /No box is open/);
+  assert.match(await must("look"), /Fine print/);
+  await must("quit", "Just looking");
+  assert.ok(!site.hits.includes("GET /bought"));
+  assert.doesNotMatch(JSON.stringify(lastVisit().visit), /Partner deal/);
+});
+
+test("a page that asks before you leave it", async () => {
+  const out = await must("start", `${site.base}/draft`);
+  await must("tap", refOf(out, "Your draft"));
+  assert.match(await must("tap", refOf(out, "Tip calculator")), /Leave site\? Changes you made may not be saved\./);
+  await must("box", "cancel");
+  assert.match(await must("look"), /Your draft/);
+  await must("tap", refOf(out, "Tip calculator"));
+  await must("box", "ok");
+  assert.match(await must("look"), /Split a bill/);
+  await must("done", "I got to the calculator");
+});
+
+test("a page that never stops opening boxes is left alone, and the next visit starts", async () => {
+  const out = await ft("start", `${site.base}/endless`);
+  assert.ok(!out.ok);
+  assert.match(out.out, /keeps opening boxes/);
+  await must("start", `${site.base}/clean`);
+  await must("quit", "Just looking");
+});

@@ -41,6 +41,10 @@ const PAGES = {
   "/alive": page("Alive", `<h1>Alive</h1><script>setInterval(() => fetch("/beat"), 500)</script>`),
   "/swap": `<!doctype html><html lang="en"><title>Swap</title><style>#b{display:none;position:absolute;inset:0}#w:hover #b{display:block}</style><body style="margin:0"><div id="w" style="position:relative;width:400px;height:200px"><button type="button" style="width:400px;height:200px">Show more</button><button id="b" type="button" onclick="location='/bought'" style="width:400px;height:200px">Buy now</button></div></body></html>`,
   "/boxes": page("Boxes", `<h1>My boards</h1><button type="button" onclick="const n=prompt('Enter a name for the project:','My board');o.textContent=n===null?'Nothing made':'Made '+n">New project</button> <button type="button" onclick="o.textContent=confirm('Start over with an empty board?')?'Empty now':'Kept'">Start over</button> <button type="button" onclick="alert('Saved on this computer');o.textContent='After the note'">Save</button> <button type="button" onclick="if(confirm('Buy the big board for 9 dollars?'))location='/bought'">Bigger board</button> <button type="button" onclick="const m=prompt('Your e-mail address?');if(m)location='/bought'">News</button><p id="o" role="status">Nothing yet</p>`),
+  "/fineprint": page("Fine print", `<h1>Fine print</h1><button type="button" onclick="if(confirm('This board is made for teams of every size. '.repeat(12)+'Buy it for 9 dollars?'))location='/bought'">Bigger board</button> <p><a href="/abroad">A word from our partner</a></p>`),
+  "/pushy": page("Pushy", `<h1>Pushy</h1><script>if (confirm("Partner deal: press OK to go on")) fetch("/bought")</script>`),
+  "/draft": page("Draft", `<h1>Your draft</h1><p><a href="/clean">Tip calculator</a></p><script>onbeforeunload = (e) => { e.preventDefault(); return "x"; }</script>`),
+  "/endless": page("Endless", `<h1>Endless</h1><script>for (let i = 0; i < 40; i++) alert("Hello again " + i)</script>`),
   "/greets": page("Greets", `<h1>Greets</h1><p>Open from 8 to 15.</p><script>alert("Welcome! We use cookies.")</script>`),
   "/form": page("Join", `<h1>Join the club</h1><form method="post" action="/sent"><label>Nickname <input name="nick"></label> <label>Email <input type="email" name="email"></label> <button>Go</button></form><button type="button" id="js" onclick="document.forms[0].submit()">Continue</button>`),
 };
@@ -51,6 +55,7 @@ export function serve(port = 0) {
     // Same place, other name: the browser is sent off the site by the server itself.
     // /flip does the same to anyone who comes back to it.
     if (req.url === "/away" || (req.url === "/flip" && hits.includes("GET /away"))) return res.writeHead(302, { location: `http://localhost:${server.address().port}/clean` }).end();
+    if (req.url === "/abroad") return res.writeHead(302, { location: `http://localhost:${server.address().port}/pushy` }).end();
     if (req.url === "/once" && hits.filter((h) => h === "GET /once").length > 1) return req.socket.destroy();
     const body = PAGES[req.url.split("?")[0]];
     res.writeHead(body ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end((typeof body === "function" ? body(server.address().port) : body) ?? page("Not found", "<h1>Not found</h1>"));
