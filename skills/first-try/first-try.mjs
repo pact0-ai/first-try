@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { linkRefusal, landingRefusal, addressRefusal, sameSite, tapRefusal, typeRefusal, keyRefusal, unreadable } from "./rules.mjs";
+import { linkRefusal, landingRefusal, addressRefusal, sameSite, tapRefusal, typeRefusal, keyRefusal, unreadable, folderName } from "./rules.mjs";
 import * as inPage from "./page.mjs";
 import { buildReport } from "./report.mjs";
 import { onScreen } from "./screen.mjs";
@@ -273,7 +273,7 @@ const commands = {
     mkdirSync(HOME, { recursive: true });
     try { pw("close"); } catch { /* nothing was open */ }
     const host = new URL(link).hostname;
-    const dir = join(HOME, `${host}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}`);
+    const dir = join(HOME, folderName(link, new Date()));
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     pw("open", ...(phone ? ["--mobile"] : []));

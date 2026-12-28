@@ -61,6 +61,9 @@ export function sameSite(start, next) {
   return host === root || host.endsWith(`.${root}`);
 }
 
+/** The folder of one visit. An address may hold characters that mean something to a shell, so only plain ones stay. */
+export const folderName = (link, at) => `${new URL(link).hostname.replace(/[^\w.-]/g, "_")}-${at.toISOString().slice(0, 19).replace(/[T:]/g, "-")}`;
+
 const FINAL =
   /\b(sign ?up|register|join|create (an |my )?(free )?account|log ?in|sign ?in|buy|pay|purchase|order now|place (my |your )?order|subscribe|donate|send|submit|post|publish|delete|remove|book|confirm|checkout|check out)\b/i;
 

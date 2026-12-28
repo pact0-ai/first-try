@@ -147,3 +147,11 @@ test("no key gets around what a tap may not do", () => {
   assert.ok(typeRefusal({ tag: "input", type: "text", name: "f1", words: "Card number" }), "a field is judged by every label too");
   for (const key of ["BrowserBack", "Control+Enter", "F12", ""]) assert.ok(keyRefusal(key, { tag: "body", inForm: false }), key);
 });
+
+// On Windows the report is opened through cmd, where & begins the next command, and a web address may hold one.
+test("an address can't put a command into the folder's name", () => {
+  const at = new Date("2026-12-28T19:05:07Z");
+  assert.equal(rules.folderName("https://www.example.com/a?b=c", at), "www.example.com-2026-12-28-19-05-07");
+  assert.equal(rules.folderName("http://x&calc&y.example.com/", at), "x_calc_y.example.com-2026-12-28-19-05-07");
+  for (const odd of ["http://a,b;c=d.example.com/", "http://[2001:db8::1]/", "http://a'b(c)!.example.com/", "http://$a`b`.example.com/"]) assert.match(rules.folderName(odd, at), /^[\w.-]+$/, odd);
+});
