@@ -1,7 +1,7 @@
 ---
 name: first-try
 description: Watch an AI try to use a website, web app, game or docs page for the first time, and get a recording of where it got stuck. Use when someone asks to try, test or check something they built as a new visitor would, asks "does this make sense to a stranger?", or is about to launch, share or release a page. Not for code review, load tests or automated test suites.
-allowed-tools: Bash(node *first-try.mjs*) Read(~/first-try/**)
+allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/first-try.mjs" *) Bash(node ${CLAUDE_SKILL_DIR}/first-try.mjs *) Read(~/first-try/**)
 ---
 
 # First Try
@@ -10,9 +10,9 @@ A first-time visit to one link, in a clean browser, recorded from start to
 finish. The person gets one file: the recording, up to three moments where the
 visit got stuck, and a fix for each.
 
-The tool is `first-try.mjs`, next to this file. Run it with `node`. Without
-arguments it says whether it is ready and lists every command. You don't need
-to read its code.
+The tool is `first-try.mjs`, next to this file. Always run it with `node` and
+its full path. Without arguments it says whether it is ready and lists every
+command. You don't need to read its code.
 
 ## 1. Agree on the link and the goal
 
@@ -35,19 +35,19 @@ visitor already knew the project.
 
 ## 3. Check what came back
 
-Run `node first-try.mjs review`. It lists every step and moment. Open the
+Run `node <full path>/first-try.mjs review`. It lists every step and moment. Open the
 picture of each moment. Keep a moment only if the picture or the steps show it. If they don't, say so to the
 person. Then write one fix for each real moment, in words they can act on:
 
-    node first-try.mjs fix 1 "Say what the game is about above the Start button"
+    node <full path>/first-try.mjs fix 1 "Say what the game is about above the Start button"
 
 If you can see the code, name the file and the change. Don't change anything
 until they say yes.
 
 ## 4. Tell the person
 
-Run `node first-try.mjs open` to show them the report, and give its full path.
-Then at most four short lines:
+Run `node <full path>/first-try.mjs open` to show them the report, and say where
+it is. Then at most four short lines:
 did the visitor get there, the moment that cost the most and its time in the
 recording, the fix, and your question: "Shall I fix it and send in a new
 visitor?"

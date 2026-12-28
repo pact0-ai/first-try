@@ -33,3 +33,12 @@ test("README links still work where only the uploaded files exist", () => {
   assert.ok(links.length > 0);
   for (const link of links) assert.ok(link.startsWith("https://") || uploaded.includes(link), link);
 });
+
+// Claude Code runs a command without asking when one of these rules matches it, and a * matches any text. With a star
+// before the file name, `node -e "<any code>" first-try.mjs` would match too, and the visitor reads strangers' pages.
+test("the skill pre-approves its own tool and no other command", () => {
+  const allowed = /^allowed-tools: (.+)$/m.exec(read("skills/first-try/SKILL.md"))[1];
+  const commands = [...allowed.matchAll(/Bash\(([^)]*)\)/g)].map((match) => match[1]);
+  assert.ok(commands.length > 0);
+  for (const command of commands) assert.match(command, /^node (")?\$\{CLAUDE_SKILL_DIR\}\/first-try\.mjs\1 \*$/, command);
+});
