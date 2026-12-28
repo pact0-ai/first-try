@@ -126,6 +126,12 @@ const POINT = `const point = async ([x, y], again) => {
   }
   return null;
 };`;
+/** The words a tap brought, up to four pieces. They may be gone before the next look. Numbers don't count: a clock runs by itself. */
+const WORDS = `const bare = (s) => s.replace(/\\d+/g, ""), words = () => page.evaluate(() => {
+  const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), seen = [];
+  for (let n; (n = all.nextNode());) if (n.data.trim() && n.parentElement.checkVisibility({ opacityProperty: true, visibilityProperty: true })) seen.push(n.data.trim());
+  return seen;
+}).catch(() => []);`;
 /** What the page answers. If a box opened before it could, nothing comes back, and asking again names the box. */
 const ask = (...args) => {
   const said = pw(...args);
@@ -334,6 +340,7 @@ const commands = {
     let [at, hit, mine] = spot
       ? run(`${POINT} const at = [${spot[1]}, ${spot[2]}]; return [at, await point(at), true];`)
       : run(`${POINT} ${MIDDLE} const el = page.locator("aria-ref=${ref}"), at = await middle(el); return at ? [at, await point(at), await el.evaluate(${inPage.partOf})] : [];`);
+    let brief = [];
     for (let tries = 0, pressed = false; !pressed; tries++) {
       if (!hit) throw new Stop("Nothing answers there. Scroll to it, or pick another spot such as 640,400.");
       if (tries === 3) throw new Stop("What is there keeps changing, so nothing was tapped. Use look.");
@@ -342,13 +349,14 @@ const commands = {
       if (why) refuse(s, why, `did not tap ${quote((el ?? hit).name)}`);
       if (!mine) throw new Stop("Something else is on top of that. Use look, and tap a spot in the picture instead, such as 640,400.");
       // The same spot is asked again right before the press. If something else is there now, that is judged first.
-      const said = pw("run-code", `async page => { ${POINT} const now = await point(${JSON.stringify(at)}, true); if (JSON.stringify(now) !== ${JSON.stringify(JSON.stringify(hit))}) return [false, now]; await page.mouse.down(); await page.mouse.up(); return [true, now]; }`);
-      [pressed, hit] = said ? JSON.parse(said) : [true]; // nothing comes back when the press opened a box
+      const said = pw("run-code", `async page => { ${POINT} ${WORDS} const had = new Set((await words()).map(bare)); const now = await point(${JSON.stringify(at)}, true); if (JSON.stringify(now) !== ${JSON.stringify(JSON.stringify(hit))}) return [false, now]; await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(300); return [true, now, (await words()).filter((s) => !had.has(bare(s))).slice(0, 4)]; }`);
+      [pressed, hit, brief = []] = said ? JSON.parse(said) : [true]; // nothing comes back when the press opened a box
     }
     step(s, spot ? `Tapped the picture at ${ref}` : `Tapped ${quote(el.name)}`);
     const after = await stay(s);
     if (!after) return console.log(AWAY);
-    console.log(after === before ? "Tapped. Same address. Use look to see what changed." : `Tapped. Now on ${after}. Use look.`);
+    const told = brief.length && brief.length < 4 ? ` Right after it, the page said ${brief.map(quote).join(" and ")}.` : "";
+    console.log(after === before ? `Tapped.${told} Same address. Use look to see what changed.` : `Tapped. Now on ${after}. Use look.`);
   },
   async type([ref, text]) {
     const s = load();

@@ -43,3 +43,11 @@ test("a tap on the background is not judged by the words around it", async () =>
   assert.match((await ft("tap", "20,220")).out, /buys/, "the edge of a box that works as a button");
   await must("quit", "Just looking");
 });
+
+test("words that show for a moment after a tap are told, a running clock is not", async () => {
+  const out = await must("start", `${site.base}/brief`);
+  assert.match(await must("tap", refOf(out, "Copy the command")), /^Tapped\. Right after it, the page said “Copied”\./);
+  assert.match(await must("tap", refOf(out, "Keep it")), /^Tapped\. Right after it, the page said “Kept on this device”\./);
+  assert.match(await must("tap", refOf(out, "Wave")), /^Tapped\. Same address\./);
+  await must("quit", "Just looking");
+});
