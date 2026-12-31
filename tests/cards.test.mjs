@@ -14,6 +14,26 @@ test("a button with a picture instead of words is judged by what the picture say
   assert.ok(!site.hits.includes("GET /bought"));
 });
 
+test("in an app that React draws, a card is judged by itself and not by the whole page", async () => {
+  await must("start", `${site.base}/react`);
+  assert.match(await must("tap", "100,150"), /^Tapped/);
+  assert.match(await must("look"), /It is a fox/);
+  await must("tap", "100,350");
+  assert.match(await must("look"), /You drew a dot/);
+  await must("done", "It works");
+});
+
+test("a dialog that React draws, and one tab of several, are judged by themselves too", async () => {
+  await must("start", `${site.base}/portal`);
+  await must("tap", refOf(await must("look"), "New ladder"));
+  await must("tap", "50,150");
+  assert.match(await must("look"), /An easy one/);
+  await must("tap", refOf(await must("look"), "Dates"));
+  assert.match(await must("look"), /Tuesdays at six/);
+  assert.match((await ft("tap", refOf(await must("look"), "Log in"))).out, /buys/);
+  await must("done", "It works");
+});
+
 test("a whole card that works as a button is judged by all its words", async () => {
   site.hits.length = 0;
   await must("start", `${site.base}/cards`);

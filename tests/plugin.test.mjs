@@ -20,6 +20,18 @@ test("AI apps can install the repo as a plugin, under the skill's name and the c
   assert.ok(plugin.description);
 });
 
+test("one command installs it in Claude Code, straight from this repo", () => {
+  const { plugins } = JSON.parse(read(".claude-plugin/marketplace.json"));
+  const { name, description } = JSON.parse(read(".claude-plugin/plugin.json"));
+  assert.deepEqual(plugins.map((p) => [p.name, p.source, p.description]), [[name, "./", description]]);
+  assert.ok(read("README.md").includes(`claude plugin install ${name} --marketplace pact0-ai/first-try`));
+});
+
+test("no two test pages share a name, or one of them would never be seen", () => {
+  const names = read("tests/pages/server.mjs").match(/^  "\/[^"]*"(?=:)/gm);
+  assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), []);
+});
+
 test("the plugin holds the whole skill and fits ClawHub's 4 MB upload", () => {
   const skill = execFileSync("git", ["ls-files", "skills"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
   assert.ok(skill.length > 0);

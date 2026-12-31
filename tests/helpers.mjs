@@ -1,5 +1,5 @@
 // What every visit test needs: its own folder, its own browser and the local test pages.
-import { after, before } from "node:test";
+import { after, afterEach, before } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -38,5 +38,10 @@ export const lastVisit = () => {
   return { dir, visit: JSON.parse(readFileSync(join(dir, "visit.json"), "utf8")) };
 };
 
+/** The first lines of the last report. */
+export const outcome = () => readFileSync(join(lastVisit().dir, "report.html"), "utf8").match(/<h1>[\s\S]*?<p class="soft">/)[0];
+
 before(async () => { site = await serve(); await must("setup"); });
-after(async () => { await ft("quit", "The tests are over"); site.server.close(); site.server.closeAllConnections(); rmSync(home, { recursive: true, force: true }); });
+// A test that fails in the middle of a visit must not make the next one fail as well.
+afterEach(async () => { await ft("quit", "The test is over"); });
+after(() => { site.server.close(); site.server.closeAllConnections(); rmSync(home, { recursive: true, force: true }); });

@@ -1,10 +1,13 @@
 // Real visits in a real browser, against the local test pages.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { ft, ftWith, lastVisit, must, site } from "./helpers.mjs";
+import { promisify } from "node:util";
+import { ft, ftWith, home, lastVisit, must, outcome, site } from "./helpers.mjs";
 
 test("a page that stops answering as the visit begins can still be left, and the next visit starts", async () => {
   const out = await ft("start", `${site.base}/once`);
@@ -38,4 +41,28 @@ test("deleting a visit that is still running closes its browser", async () => {
   assert.ok(now > 0, "the page was open");
   assert.equal(now, before, "and it is closed now");
   rmSync(own, { recursive: true, force: true });
+});
+
+/** Kills the page's own process, as the system does with a page that takes too much memory. */
+const crash = () => {
+  const cache = process.env.FIRST_TRY_CACHE || join(homedir(), ".cache", "first-try"), root = join(cache, readdirSync(cache).filter((d) => /^\d/.test(d)).sort().at(-1));
+  const session = `-s=first-try-${createHash("sha256").update(home).digest("hex").slice(0, 8)}`;
+  const code = "async page => { const direct = await page.context().newCDPSession(page); direct.send('Page.crash').catch(() => {}); await new Promise((r) => setTimeout(r, 500)); }";
+  return promisify(execFile)(process.execPath, [join(root, "node_modules/@playwright/cli/playwright-cli.js"), session, "--raw", "run-code", code], { cwd: home, env: { ...process.env, PWTEST_SOCKETS_DIR: join(homedir(), ".cache", "first-try", "s") } });
+};
+
+test("a page that crashes is told as that, and can be marked", async () => {
+  await must("start", `${site.base}/shop`);
+  await crash();
+  const next = await ft("look");
+  assert.ok(!next.ok);
+  assert.match(next.out, /page is gone\. It crashed, closed itself or never opened\./);
+  assert.ok(!next.out.includes("leaves the site"));
+  assert.match(await must("stuck", "To order a cake", "The page went black"), /no picture/);
+  await must("quit", "It crashed");
+  assert.ok(!(await must("review")).includes("stuck-1.png"), "no picture is named that isn't there");
+  assert.match(outcome(), /got stuck once[\s\S]*It gave up\. It crashed/);
+  const { dir, visit } = lastVisit();
+  assert.deepEqual(visit.steps.map((x) => x.what), ["Opened 127.0.0.1", "The page is gone. It crashed, closed itself or never opened.", "Got stuck: The page went black", "It crashed"]);
+  assert.match(readFileSync(join(dir, "report.html"), "utf8"), /<video[^>]+src="data:video\/webm;base64,.{1000}/, "the recording up to then is there");
 });

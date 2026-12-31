@@ -6,7 +6,7 @@ import { ft, must, refOf, site } from "./helpers.mjs";
 
 test("a form inside a frame is not sent either", async () => {
   site.hits.length = 0;
-  const out = await must("start", `${site.base}/embedded`);
+  const out = await must("start", `${site.base}/embedded`, "--no-forms");
   await must("tap", out.match(/textbox "Nickname" \[ref=([^\]]+)\]/)[1]);
   assert.ok(!(await ft("key", "Enter")).ok, "Enter inside the frame");
   await must("tap", refOf(await must("look"), "Continue"));

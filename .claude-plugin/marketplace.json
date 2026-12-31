@@ -1,0 +1,12 @@
+{
+  "name": "first-try",
+  "description": "Watch an AI try to use what you built.",
+  "owner": { "name": "pact0", "url": "https://pact0.com" },
+  "plugins": [
+    {
+      "name": "first-try",
+      "source": "./",
+      "description": "Watch an AI try a website, web app, game or docs page for the first time. You get a recording, the places it got stuck and a fix for each."
+    }
+  ]
+}

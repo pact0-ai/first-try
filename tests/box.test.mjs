@@ -110,3 +110,13 @@ test("a page that never stops opening boxes is left alone, and the next visit st
   await must("start", `${site.base}/clean`);
   await must("quit", "Just looking");
 });
+
+test("a visitor that may not go on and goes back, past the question whether to leave, was stopped by this tool", async () => {
+  await must("tap", refOf(await must("start", `${site.base}/writing-desk`), "My notes"));
+  const out = await must("look");
+  await must("tap", refOf(out, "Your draft"));
+  assert.ok(!(await ft("tap", refOf(out, "Publish"))).ok);
+  assert.match(await must("back"), /Leave site\?/);
+  assert.match(await must("box", "ok"), /Answered/);
+  assert.match(await must("quit", "It wants me to publish"), /Stopped at the point where this tool never goes further/);
+});
